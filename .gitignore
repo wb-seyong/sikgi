@@ -1,0 +1,7 @@
+.env
+data/
+dist/
+node_modules/
+screenshots/
+.astro/
+.DS_Store
