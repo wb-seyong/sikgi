@@ -8,6 +8,7 @@
   "scripts": {
     "collect": "node collector/main.ts",
     "refilter": "node collector/main.ts --cached",
+    "daily": "node scripts/daily.ts",
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",

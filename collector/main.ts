@@ -1,8 +1,9 @@
 // npm run collect   새로 받아서 만든다
 // npm run refilter  저장해 둔 응답으로 다시 만든다. 네트워크를 쓰지 않는다
+// --cached-youtube  유튜브만 저장해 둔 응답을 쓴다
 import { rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { DAY, KEEP_DAYS, SLOTS, slotOf } from '../src/lib/rules.ts';
+import { DAY, PURGE_DAYS, SLOTS, slotOf } from '../src/lib/rules.ts';
 import type { Channel, Genrank, Genre, VideoFile } from '../src/lib/types.ts';
 import { isInactive, seconds, whyOut, type YtVideo } from './filter.ts';
 import { countAi, type Results } from './genrank.ts';
@@ -141,17 +142,18 @@ function buildVideos(raw: RawYoutube): Record<string, VideoFile> {
   return files;
 }
 
-/** 보관 한도(30일)를 넘긴 유튜브 데이터를 지운다 */
+/** 보관 한도(30일)를 넘기기 전에 유튜브 데이터를 지운다 */
 function purge() {
-  const old = (at?: string) => at && Date.now() - Date.parse(at) >= KEEP_DAYS * DAY;
+  const old = (at?: string) => at && Date.now() - Date.parse(at) >= PURGE_DAYS * DAY;
   if (old(readJson<RawYoutube>(RAW_YOUTUBE)?.fetchedAt)) rmSync(RAW_YOUTUBE);
   if (old(readJson<VideoFile>(`${VIDEOS}/${genres[0].slug}-10.json`)?.collectedAt)) {
     rmSync(VIDEOS, { recursive: true });
-    console.warn('영상 데이터가 30일을 넘어 지웠어요');
+    console.warn(`영상 데이터를 ${PURGE_DAYS}일 동안 새로 받지 못해 지웠어요`);
   }
 }
 
 const cached = process.argv.includes('--cached');
+const cachedYoutube = cached || process.argv.includes('--cached-youtube');
 recoverDir(VIDEOS);
 purge();
 
@@ -173,9 +175,9 @@ await step('GenRank', async () => {
 });
 
 await step('유튜브', async () => {
-  const raw = cached ? readJson<RawYoutube>(RAW_YOUTUBE) : await fetchYoutube();
+  const raw = cachedYoutube ? readJson<RawYoutube>(RAW_YOUTUBE) : await fetchYoutube();
   if (!raw) throw new Error('저장된 응답이 없어요');
-  if (!cached) writeJson(RAW_YOUTUBE, raw);
+  if (!cachedYoutube) writeJson(RAW_YOUTUBE, raw);
   replaceDir(VIDEOS, buildVideos(raw));
 });
 

@@ -28,7 +28,8 @@ export function replaceDir(dir: string, files: Record<string, unknown>) {
   rmSync(old, { recursive: true, force: true });
 }
 
-/** 지난 실행이 교체 도중에 끊겼으면 이전 폴더를 되돌린다 */
+/** 지난 실행이 교체 도중에 끊겼으면 이전 폴더를 되돌리고, 남은 임시 폴더를 치운다 */
 export function recoverDir(dir: string) {
   if (!existsSync(dir) && existsSync(`${dir}.old`)) renameSync(`${dir}.old`, dir);
+  for (const x of ['old', 'new']) rmSync(`${dir}.${x}`, { recursive: true, force: true });
 }
