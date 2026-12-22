@@ -1,0 +1,335 @@
+// 빌드한 화면을 실제 Chrome으로 확인한다. 먼저 npm run build
+// 재생 실패처럼 만들기 어려운 상황은 유튜브 스크립트를 가짜로 바꿔서 본다
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { preview } from 'astro';
+import { chromium, type BrowserContextOptions, type Page } from 'playwright-core';
+
+const PORT = 4329;
+const URL_ = `http://localhost:${PORT}/sikgi/`;
+const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+const PC = { viewport: { width: 1280, height: 800 } };
+mkdirSync('screenshots', { recursive: true });
+
+const FAKE_YT = `window.YT = { PlayerState: { PLAYING: 1 }, Player: class {
+  constructor(el, o) { this.f = document.createElement('iframe'); this.f.title = 'fake'; el.replaceWith(this.f); window.shown = (window.shown || []).concat(o.videoId); window.vars = o.playerVars;
+    window.fail = () => o.events.onError({ data: 150 }); window.playing = () => o.events.onStateChange({ data: 1 });
+    if (window.alwaysFail) setTimeout(window.fail, 20); }
+  destroy() { this.f.remove(); }
+} }; onYouTubeIframeAPIReady();`;
+
+const server = await preview({ root: '.', server: { port: PORT }, logLevel: 'error' });
+const browser = await chromium.launch({ channel: 'chrome' });
+const failed: string[] = [];
+
+async function check(name: string, run: (page: Page) => Promise<void>, opt: BrowserContextOptions & { real?: boolean } = {}) {
+  const { real, ...options } = { ...PHONE, ...opt };
+  const context = await browser.newContext(options);
+  const page = await context.newPage();
+  page.setDefaultTimeout(real ? 25_000 : 8_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  if (!real) await context.route('https://www.youtube.com/**', (r) => r.fulfill({ contentType: 'text/javascript', body: FAKE_YT }));
+  try {
+    await run(page);
+    assert.deepEqual(errors, []);
+    console.log(`통과  ${name}`);
+  } catch (e) {
+    failed.push(name);
+    console.log(`실패  ${name}\n      ${(e as Error).message.split('\n').slice(0, 6).join('\n      ')}`);
+    await page.screenshot({ path: `screenshots/fail-${failed.length}.png` });
+  } finally { await context.close(); }
+}
+
+const shot = (page: Page, name: string) => page.screenshot({ path: `screenshots/${name}.png` });
+const mood = (page: Page, name: string) => page.locator('#pick').getByRole('button', { name, exact: true }).click();
+const title = async (page: Page) => (await page.locator('[data-title]').textContent())!;
+const picked = (page: Page) => page.locator('#result [data-act="next"]:enabled').waitFor();
+const shown = (page: Page) => page.evaluate(() => (window as unknown as { shown: string[] }).shown);
+const noOverflow = async (page: Page) =>
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '가로로 넘쳐요');
+const seenIds = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('sikgi:seen') ?? '[]') as string[]);
+const listIds = (page: Page, file: string) =>
+  page.evaluate(async (f) => ((await (await fetch(`/sikgi/videos/${f}.json`)).json()) as { id: string }[]).map((v) => v.id), file);
+
+try {
+  await Promise.all([
+    check('실제 유튜브로 영상이 올라오고 재생된다 (휴대폰)', async (p) => {
+      const external: string[] = [];
+      p.on('request', (r) => { if (!r.url().startsWith('http://localhost')) external.push(r.url()); });
+      await p.goto(URL_, { waitUntil: 'networkidle' });
+      await shot(p, '01-고르기-390');
+      await noOverflow(p);
+      assert.deepEqual(external, [], '고르기 화면에서 외부 요청이 있어요');
+      await mood(p, '웃긴 거');
+      const frame = p.frameLocator('.player iframe');
+      const button = frame.locator('.ytp-large-play-button, .ytmCuedOverlayPlayButton, button[aria-label*="재생"], button[aria-label*="Play"]').first();
+      await button.waitFor();
+      await sleep(1500);
+      assert.equal(await frame.locator('video').evaluate((v) => (v as HTMLVideoElement).paused).catch(() => true), true, '자동재생됐어요');
+      await shot(p, '02-영상-390');
+      await noOverflow(p);
+      await button.click();
+      await p.waitForTimeout(6000);
+      const t = await frame.locator('video').evaluate((v) => (v as HTMLVideoElement).currentTime);
+      console.log(`      재생 위치 ${t.toFixed(1)}초, 안내 "${await p.locator('[data-message]').textContent()}"`);
+      assert.ok(t > 0, '재생되지 않아요');
+    }, { real: true, deviceScaleFactor: 1 }), // 2배를 흉내 내면 Chrome이 다른 사이트 iframe을 반으로 그린다
+
+    check('실제 유튜브 화면 (PC)', async (p) => {
+      await p.goto(URL_, { waitUntil: 'networkidle' });
+      await shot(p, '03-고르기-1280');
+      await mood(p, '웃긴 거');
+      await p.locator('.player iframe').waitFor();
+      await sleep(3500);
+      await shot(p, '04-영상-1280');
+      await noOverflow(p);
+    }, { real: true, ...PC, isMobile: false, hasTouch: false, deviceScaleFactor: 1 }),
+
+    check('다른 거를 눌러도 안 겹치고, 뒤로·앞으로·새로고침이 자연스럽다', async (p) => {
+      await p.goto(URL_);
+      await mood(p, '먹방');
+      await picked(p);
+      for (let i = 0; i < 15; i++) { await p.locator('[data-act="next"]').click(); await picked(p); }
+      const ids = await seenIds(p);
+      assert.equal(ids.length, 16);
+      assert.equal(new Set(ids).size, 16);
+      assert.equal(p.url(), URL_);
+      const last = await title(p);
+      await p.reload();
+      await picked(p);
+      assert.equal(await title(p), last);
+      await p.goBack();
+      await p.locator('#pick').waitFor();
+      assert.equal(await p.locator('iframe').count(), 0, '뒤로 갔는데 플레이어가 남았어요');
+      await p.goForward();
+      await picked(p);
+      assert.equal(await title(p), last);
+      await p.getByRole('button', { name: '다시 고르기' }).click();
+      await p.locator('#pick').waitFor();
+      const vars = await p.evaluate(() => (window as unknown as { vars: { autoplay: number } }).vars);
+      assert.equal(vars.autoplay, 0);
+    }),
+
+    check('모자란 기분은 못 누르고 이유가 보인다', async (p) => {
+      await p.goto(URL_);
+      await p.locator('#pick [data-time="40"]').click();
+      const off = p.locator('#pick .mood:disabled');
+      assert.deepEqual(await off.locator('span').allTextContents(), ['먹방', '동물', 'IT']);
+      for (const why of await off.locator('small').allTextContents()) assert.match(why, /적어요/);
+      await shot(p, '05-고르기-40분-390');
+      await noOverflow(p);
+      await p.locator('#pick [data-time="20"]').click();
+      assert.equal(await off.count(), 0);
+    }),
+
+    check('다 보면 안내하고, 취소하면 기록이 남고, 지우면 다시 나온다', async (p) => {
+      await p.goto(URL_);
+      const all = await listIds(p, 'funny-20');
+      await p.evaluate((ids) => localStorage.setItem('sikgi:seen', JSON.stringify(ids)), all.slice(1));
+      await p.reload();
+      await mood(p, '웃긴 거');
+      await picked(p);
+      assert.deepEqual(await shown(p), [all[0]]);
+      await p.locator('[data-act="next"]').click();
+      await p.locator('#done').waitFor();
+      await shot(p, '06-다-봤을-때-390');
+      await noOverflow(p);
+      assert.match((await p.locator('#done h2').first().textContent())!, /20분짜리는\s*다 보여드렸어요/);
+      await p.locator('[data-act="clear"]').click();
+      await shot(p, '07-기록-지우기-확인-390');
+      await p.getByRole('button', { name: '그대로 두기' }).click();
+      assert.equal((await seenIds(p)).length, all.length);
+      await p.locator('[data-act="clear"]').click();
+      await p.getByRole('button', { name: '기록 지우기' }).click();
+      await picked(p);
+      assert.equal((await seenIds(p)).length, 1);
+    }),
+
+    check('다 봤을 때 다른 시간으로 이어진다', async (p) => {
+      await p.goto(URL_);
+      await p.evaluate((ids) => localStorage.setItem('sikgi:seen', JSON.stringify(ids)), await listIds(p, 'funny-20'));
+      await p.reload();
+      await mood(p, '웃긴 거');
+      await p.getByRole('button', { name: '30분짜리로 볼게요' }).click();
+      await picked(p);
+      assert.equal(await p.locator('[data-now]').textContent(), '30분, 웃긴 거');
+    }),
+
+    check('재생에 실패하면 다음으로 넘기고 3번이면 멈춘다', async (p) => {
+      await p.addInitScript(() => { (window as unknown as { alwaysFail: boolean }).alwaysFail = true; });
+      await p.goto(URL_);
+      await mood(p, '여행');
+      await p.getByText('이 영상은 여기서 못 틀어요. 다른 걸로 바꿀게요.').waitFor();
+      await shot(p, '08-재생-실패-390');
+      await p.getByText('영상 3개를 이어서').waitFor({ timeout: 12_000 });
+      await shot(p, '09-재생-3번-실패-390');
+      await sleep(3200);
+      assert.equal((await shown(p)).length, 3);
+      await p.locator('[data-act="next"]').click();
+      await p.getByText('이 영상은 여기서 못 틀어요').waitFor();
+    }),
+
+    check('재생에 성공하면 실패 횟수를 다시 센다', async (p) => {
+      type W = { fail: () => void; playing: () => void; shown: string[] };
+      await p.goto(URL_);
+      await mood(p, '여행');
+      await picked(p);
+      for (let i = 1; i <= 3; i++) {
+        await p.waitForFunction((n) => (window as unknown as W).shown?.length === n, i);
+        if (i === 3) await p.evaluate(() => (window as unknown as W).playing());
+        await p.evaluate(() => (window as unknown as W).fail());
+      }
+      await p.waitForFunction(() => (window as unknown as W).shown.length === 4);
+      // 실패 안내 중에 나가면 바뀌지 않는다
+      await p.evaluate(() => (window as unknown as W).fail());
+      await p.goBack();
+      await sleep(3000);
+      assert.equal((await shown(p)).length, 4);
+      assert.ok(await p.locator('#pick').isVisible());
+    }),
+
+    check('데이터 파일을 못 받으면 안내하고 다시 시도할 수 있다', async (p) => {
+      await p.route('**/videos/*.json', (r) => r.abort());
+      await p.goto(URL_);
+      await mood(p, 'IT');
+      await p.getByText('영상 목록을 받지 못했어요').waitFor();
+      await shot(p, '10-데이터-실패-390');
+      await p.unroute('**/videos/*.json');
+      await p.getByRole('button', { name: '다시 시도' }).click();
+      await picked(p);
+      assert.equal(await p.locator('[data-message]').textContent(), '');
+    }),
+
+    check('느린 응답은 기다리고, 그 사이 나가면 덮어쓰지 않는다', async (p) => {
+      let release = () => {};
+      const held = new Promise<void>((ok) => { release = ok; });
+      await p.route('**/videos/*.json', async (r) => { await held; await r.continue(); });
+      await p.goto(URL_);
+      await mood(p, '동물');
+      await p.getByText('고르는 중이에요').waitFor();
+      assert.ok(await p.locator('#result [data-act="next"]').isDisabled());
+      await shot(p, '11-고르는-중-390');
+      await p.goBack();
+      await p.locator('#pick').waitFor();
+      const arrived = p.waitForResponse('**/videos/*.json');
+      release();
+      await (await arrived).finished();
+      await sleep(500);
+      assert.ok(await p.locator('#pick').isVisible());
+      assert.equal((await seenIds(p)).length, 0);
+    }),
+
+    check('유튜브 스크립트를 못 받으면 안내한다', async (p) => {
+      await p.context().unroute('https://www.youtube.com/**');
+      await p.context().route('https://www.youtube.com/**', (r) => r.abort());
+      await p.goto(URL_);
+      await mood(p, '영화 리뷰');
+      await p.getByText('유튜브 플레이어를 불러오지 못했어요').waitFor();
+      await p.getByRole('button', { name: '다시 시도' }).waitFor();
+      assert.match((await p.locator('[data-open]').getAttribute('href'))!, /youtube\.com\/watch\?v=[\w-]{11}$/);
+    }),
+
+    check('저장이 막혀도 그 방문 동안 안 겹친다', async (p) => {
+      await p.addInitScript(() => Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('막힘', 'SecurityError'); } }));
+      await p.goto(URL_);
+      await mood(p, '재테크');
+      await picked(p);
+      for (let i = 0; i < 10; i++) { await p.locator('[data-act="next"]').click(); await picked(p); }
+      const ids = await shown(p);
+      assert.equal(ids.length, 11);
+      assert.equal(new Set(ids).size, 11);
+    }),
+
+    check('키보드만으로 고르고, 바꾸고, 돌아간다', async (p) => {
+      const focused = () => p.evaluate(() => document.activeElement?.textContent?.trim() ?? '');
+      const tabTo = async (text: string) => {
+        for (let i = 0; i < 40; i++) { if ((await focused()) === text) return; await p.keyboard.press('Tab'); }
+        throw new Error(`${text}에 초점이 가지 않아요`);
+      };
+      await p.goto(URL_);
+      await tabTo('30분');
+      await p.keyboard.press('Space');
+      assert.equal(await p.locator('#pick [data-time="30"]').getAttribute('aria-pressed'), 'true');
+      await tabTo('영화 리뷰');
+      await shot(p, '12-키보드-초점-1280');
+      await p.keyboard.press('Enter');
+      await picked(p);
+      assert.equal(await focused(), '30분, 영화 리뷰');
+      const before = await title(p);
+      await tabTo('다른 거');
+      await p.keyboard.press('Enter');
+      await p.waitForFunction((t) => document.querySelector('[data-title]')!.textContent !== t, before);
+      await picked(p);
+      await p.keyboard.press('Alt+ArrowLeft');
+      if (await p.locator('#result').isVisible()) await p.goBack();
+      await p.locator('#pick').waitFor();
+      assert.equal(await focused(), '몇 분 동안 드세요?');
+    }, { ...PC, isMobile: false, hasTouch: false }),
+
+    check('PC 영상 화면에서 시간과 기분을 바꾼다', async (p) => {
+      await p.goto(URL_);
+      await mood(p, 'IT');
+      await picked(p);
+      const bar = p.locator('.bar-controls');
+      assert.ok(await bar.locator('[data-time="40"]').isDisabled());
+      await bar.locator('[data-time="10"]').click();
+      await picked(p);
+      assert.equal(await p.locator('[data-now]').textContent(), '10분, IT');
+      await bar.locator('[data-mood="any"]').click();
+      await picked(p);
+      assert.equal(await p.locator('[data-now]').textContent(), '10분, 아무거나');
+    }, { ...PC, isMobile: false, hasTouch: false }),
+
+    check('장르와 채널 페이지에서 바로 고른다', async (p) => {
+      await p.goto(`${URL_}genre/funny/`);
+      await p.screenshot({ path: 'screenshots/13-장르-390.png', fullPage: true });
+      await noOverflow(p);
+      await p.getByRole('link', { name: '숏박스' }).click();
+      await p.screenshot({ path: 'screenshots/14-채널-390.png', fullPage: true });
+      await noOverflow(p);
+      await p.getByRole('link', { name: /하나 골라주세요/ }).click();
+      await picked(p);
+      assert.equal(p.url(), URL_);
+      assert.equal(await p.locator('[data-channel]').textContent(), '숏박스');
+      await p.goBack();
+      assert.match(p.url(), /channel\/shortbox\/$/);
+    }),
+
+    check('나머지 페이지와 잘못된 주소', async (p) => {
+      for (const path of ['about/', 'privacy/', 'terms/']) {
+        await p.goto(URL_ + path);
+        await noOverflow(p);
+        await p.screenshot({ path: `screenshots/15-${path.slice(0, -1)}-390.png`, fullPage: true });
+      }
+      await p.goto(`${URL_}?time=99&mood=zzz`);
+      await p.locator('#pick').waitFor();
+      assert.equal(p.url(), URL_);
+      const res = await p.goto(`${URL_}channel/none/`);
+      assert.equal(res!.status(), 404);
+    }),
+
+    check('30일 넘은 데이터는 쓰지 않는다', async (p) => {
+      await p.clock.setFixedTime(Date.now() + 31 * 86_400_000);
+      await p.goto(URL_);
+      await p.getByText('영상 목록을 한동안 새로 받지 못해서').waitFor();
+      assert.equal(await p.locator('#pick .mood:enabled').count(), 0);
+    }),
+
+    check('좁은 화면과 큰 글씨에서도 넘치지 않는다', async (p) => {
+      await p.goto(URL_);
+      await p.addStyleTag({ content: 'html{font-size:150%}' });
+      await noOverflow(p);
+      await mood(p, '먹방');
+      await picked(p);
+      await noOverflow(p);
+      await shot(p, '16-320-큰글씨');
+    }, { viewport: { width: 320, height: 640 } }),
+  ]);
+} finally {
+  await browser.close();
+  await server.stop();
+}
+console.log(failed.length ? `\n실패 ${failed.length}개` : '\n모두 통과');
+process.exitCode = failed.length ? 1 : 0;
