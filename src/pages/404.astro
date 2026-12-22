@@ -1,0 +1,8 @@
+---
+import Doc from '../layouts/Doc.astro';
+import { link } from '../lib/link.ts';
+---
+<Doc title="없는 페이지예요" description="찾는 페이지가 없어요. 처음 화면에서 영상을 골라보세요." noindex>
+  <p>주소가 바뀌었거나, 지금은 추천 목록에 없는 채널일 수 있어요.</p>
+  <p><a class="main" href={link()}>영상 고르러 가기</a></p>
+</Doc>

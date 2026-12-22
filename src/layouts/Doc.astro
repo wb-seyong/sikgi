@@ -1,0 +1,14 @@
+---
+import Base from './Base.astro';
+import { link } from '../lib/link.ts';
+interface Props { title: string; description: string; path?: string; noindex?: boolean }
+---
+<Base {...Astro.props} title={`${Astro.props.title} | 식기전에`}>
+  <main>
+    <header class="hero"><div class="wrap narrow">
+      <a class="logo" href={link()}>식기전에</a>
+      <h1>{Astro.props.title}</h1>
+    </div></header>
+    <div class="wrap narrow body prose"><slot /></div>
+  </main>
+</Base>

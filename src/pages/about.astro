@@ -1,0 +1,25 @@
+---
+import Doc from '../layouts/Doc.astro';
+import { genres, weekLabel } from '../lib/data.ts';
+import { link } from '../lib/link.ts';
+import { SLOTS } from '../lib/rules.ts';
+---
+<Doc title="식기전에 소개" description="볼 영상을 고르다 밥이 식지 않게, 식사 시간에 맞는 유튜브 영상을 하나만 골라주는 서비스예요." path="about/">
+  <p>볼 영상을 고르다 보면 밥이 식어요. 식기전에는 밥 먹는 시간과 기분을 고르면, 그 시간에 맞는 유튜브 영상을 하나만 골라드려요.</p>
+  <p><a class="main" href={link()}>영상 고르러 가기</a></p>
+  <h2>어떻게 고르나요?</h2>
+  <ol>
+    <li>GenRank.com이 여러 AI에 같은 질문을 하고 모은 답에서, 추천받은 채널을 찾아요.</li>
+    <li>그 채널이 최근에 올린 영상을 최대 500개까지 보고, 길이에 따라 네 가지 시간으로 나눠요.</li>
+    <li>채널을 먼저 뽑고 그 안에서 영상 하나를 뽑아요. 추천한 AI가 많은 채널은 조금 더 자주 나와요.</li>
+    <li>한 번 나온 영상은 다시 나오지 않게 이 브라우저에 기록해요. 최근 500개까지 기억해요.</li>
+  </ol>
+  <h2>시간은 이렇게 나눠요</h2>
+  <ul>{SLOTS.map((s) => <li>{s.label}: {s.from}분 이상 {s.to}분 미만</li>)}</ul>
+  <h2>이런 영상은 빼요</h2>
+  <p>6분보다 짧거나 70분을 넘는 영상, 라이브와 라이브 다시보기, 아동용, 연령 제한, 한국이나 다른 사이트에서 틀 수 없는 영상은 빼요. 재테크는 180일, IT는 2년 안에 올린 영상만 골라요.</p>
+  <h2>AI에 물어본 질문</h2>
+  <ul>{genres.map((g) => <li><a href={link(`genre/${g.slug}/`)}>{g.name}</a>: "{g.question}"</li>)}</ul>
+  <p>지금 쓰는 답은 {weekLabel}까지 최근 4주 동안 측정한 것이에요. 추천한 AI 수는 품질이나 인기 순위가 아니에요.</p>
+  <p><a href="https://www.genrank.com/">출처: GenRank.com</a></p>
+</Doc>

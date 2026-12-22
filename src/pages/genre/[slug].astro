@@ -1,0 +1,47 @@
+---
+import Base from '../../layouts/Base.astro';
+import Dots from '../../components/Dots.astro';
+import { bestTime, genres, weekLabel } from '../../lib/data.ts';
+import { link, pickLink } from '../../lib/link.ts';
+import { SLOTS } from '../../lib/rules.ts';
+
+export const getStaticPaths = () => genres.map((g) => ({ params: { slug: g.slug }, props: { g } }));
+const { g } = Astro.props;
+const label = (t: number) => SLOTS.find((s) => s.time === t)!.label;
+const best = bestTime(g.times);
+const rest = g.times.filter((t) => t !== best);
+---
+<Base
+  title={`밥 먹으면서 볼 ${g.title} | 식기전에`}
+  description={`AI ${g.aiTotal}곳에 "${g.question}"라고 물어 추천받은 채널 ${g.channels.length}곳이에요. 밥 먹는 시간에 맞는 영상을 하나만 골라드려요.`}
+  path={`genre/${g.slug}/`}
+  og={`genre-${g.slug}`}
+>
+  <main>
+    <header class="hero"><div class="wrap narrow">
+      <a class="logo" href={link()}>식기전에</a>
+      <h1>밥 먹으면서 볼<br />{g.title}</h1>
+      <p>AI {g.aiTotal}곳에 물어 추천받은 채널 중에서, 식사 시간에 맞는 영상이 있는 곳만 모았어요.</p>
+      {best && <a class="main" href={pickLink(best, g.slug)}>{label(best)}짜리 하나 골라주세요</a>}
+      {rest.length > 0 && <p class="other-times">다른 시간: {rest.map((t) => <a href={pickLink(t, g.slug)}>{label(t)}</a>)}</p>}
+      {!best && <p>지금은 골라드릴 영상이 모자라요. 나중에 다시 와주세요.</p>}
+    </div></header>
+    <div class="wrap narrow body">
+      <div class="head-row"><h2>추천 채널</h2><span class="sub">최근 4주, {weekLabel} 측정</span></div>
+      <ul class="channels">
+        {g.channels.map((c) => (
+          <li>
+            <a href={link(`channel/${c.slug}/`)}>{c.name}</a>
+            <span class="count">AI {c.ai}곳 추천</span>
+            <span class="sub">{c.times.map((t) => SLOTS.find((s) => s.time === t)!.short).join(', ')} 영상이 있어요</span>
+            <Dots ai={c.ai} total={g.aiTotal} />
+          </li>
+        ))}
+      </ul>
+      <p class="sub">"{g.question}"라고 물었을 때 나온 답을 셌어요. 추천 횟수는 품질 순위가 아니에요.</p>
+      <p><a href={g.genrankUrl}>출처: GenRank.com</a></p>
+      <h2>다른 기분</h2>
+      <p class="links">{genres.filter((o) => o.slug !== g.slug).map((o) => <a href={link(`genre/${o.slug}/`)}>{o.name}</a>)}</p>
+    </div>
+  </main>
+</Base>

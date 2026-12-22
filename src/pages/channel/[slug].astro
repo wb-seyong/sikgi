@@ -1,0 +1,48 @@
+---
+import Base from '../../layouts/Base.astro';
+import Dots from '../../components/Dots.astro';
+import { bestTime, genres, weekLabel } from '../../lib/data.ts';
+import { link, pickLink } from '../../lib/link.ts';
+import { SLOTS } from '../../lib/rules.ts';
+
+export const getStaticPaths = () => genres.flatMap((g) => g.channels.map((c) => ({ params: { slug: c.slug }, props: { g, c } })));
+const { g, c } = Astro.props;
+const label = (t: number) => SLOTS.find((s) => s.time === t)!.label;
+const best = bestTime(c.times)!;
+const rest = c.times.filter((t) => t !== best);
+const others = g.channels.filter((o) => o.slug !== c.slug);
+---
+<Base
+  title={`${c.name}, 밥 먹으면서 볼 영상 하나 | 식기전에`}
+  description={`${c.name} 채널에서 식사 시간에 맞는 영상을 하나만 골라드려요. AI ${g.aiTotal}곳 중 ${c.ai}곳이 추천한 ${g.title}이에요.`}
+  path={`channel/${c.slug}/`}
+  og={`channel-${c.slug}`}
+>
+  <main>
+    <header class="hero"><div class="wrap narrow">
+      <a class="logo" href={link()}>식기전에</a>
+      <h1>{c.name}</h1>
+      <p>AI {g.aiTotal}곳 중 {c.ai}곳이 추천한 {g.title}이에요.</p>
+      <a class="main" href={pickLink(best, g.slug, c.slug)}>{label(best)}짜리 하나 골라주세요</a>
+      {rest.length > 0 && <p class="other-times">다른 시간: {rest.map((t) => <a href={pickLink(t, g.slug, c.slug)}>{label(t)}</a>)}</p>}
+    </div></header>
+    <div class="wrap narrow body">
+      <h2>이 채널에서 고를 수 있는 영상</h2>
+      <ul class="channels">
+        {SLOTS.map((s) => {
+          const n = g.videos[s.time].filter((v) => v.channel === c.id).length;
+          return <li><span>{s.label}<span class="sub"> ({s.from}분 이상 {s.to}분 미만)</span></span><span class="count">{n ? `${n}개` : '없어요'}</span></li>;
+        })}
+      </ul>
+      <p class="sub">최근에 올린 영상 최대 500개 중에서 셌어요.{g.maxAgeDays && ` 오래된 정보가 섞이지 않게 ${g.maxAgeDays === 730 ? '2년' : `${g.maxAgeDays}일`} 안에 올린 영상만 골라요.`}</p>
+      <h2>추천 근거</h2>
+      <p class="proof"><b>AI {c.ai}곳 추천</b><Dots ai={c.ai} total={g.aiTotal} /></p>
+      <p class="sub">"{g.question}"라고 물었을 때 최근 4주 동안 나온 답이에요. {weekLabel} 측정, 품질 순위는 아니에요.</p>
+      <p><a href={g.genrankUrl}>출처: GenRank.com</a></p>
+      <p><a href={`https://www.youtube.com/channel/${c.id}`}>유튜브에서 {c.name} 채널 보기</a></p>
+      <h2>다른 {g.title}</h2>
+      <p class="links">{others.map((o) => <a href={link(`channel/${o.slug}/`)}>{o.name}</a>)}</p>
+      <p class="links"><a href={link(`genre/${g.slug}/`)}>{g.title} 모두 보기</a></p>
+    </div>
+  </main>
+</Base>
