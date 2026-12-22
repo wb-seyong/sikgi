@@ -1,0 +1,101 @@
+---
+import Base from '../layouts/Base.astro';
+import Bowl from '../components/Bowl.astro';
+import EmptyBowl from '../components/EmptyBowl.astro';
+import Controls from '../components/Controls.astro';
+import { client, collectedAt } from '../lib/data.ts';
+import { link } from '../lib/link.ts';
+---
+<Base
+  title="식기전에 | 밥 먹는 시간에 맞는 유튜브 영상 하나"
+  description="밥 먹는 시간과 기분을 고르면 그 시간에 맞는 유튜브 영상을 하나만 골라드려요. 여러 AI가 추천한 채널에서만 골라요."
+>
+  <main id="app" data-base={link()}>
+    <section id="pick" class="screen seeds">
+      <div class="wrap">
+        <p class="logo">식기전에</p>
+        <div class="pick-grid">
+          <div class="pick-time">
+            <h1 tabindex="-1">몇 분 동안 드세요?</h1>
+            <div class="bowl">
+              <Bowl time={20} />
+              <p class="bowl-text" aria-hidden="true"><span data-big>20</span><small data-unit>분</small></p>
+            </div>
+            <Controls part="time" />
+          </div>
+          <div class="pick-mood">
+            <h2>뭐 보면서 먹을까요?</h2>
+            <Controls part="mood" />
+            <p class="note" data-expired hidden={!!collectedAt}>
+              영상 목록을 한동안 새로 받지 못해서 지금은 골라드릴 수 없어요. 나중에 다시 와주세요.
+            </p>
+            <noscript><p class="note">영상을 고르려면 브라우저에서 자바스크립트를 켜주세요. 추천 채널은 아래 링크에서 볼 수 있어요.</p></noscript>
+            <p class="note">누르면 바로 한 편 골라드려요. 추천 채널 출처: <a href="https://www.genrank.com/">GenRank.com</a></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="result" class="screen" hidden>
+      <div class="bar">
+        <div class="wrap">
+          <a class="logo bar-logo" href={link()}>식기전에</a>
+          <h2 class="now" tabindex="-1" data-now></h2>
+          <button type="button" class="again" data-act="repick">다시 고르기</button>
+          <div class="bar-controls">
+            <Controls part="time" />
+            <Controls part="mood" />
+          </div>
+        </div>
+      </div>
+      <div class="watch">
+        <div class="player">
+          <p data-wait>고르는 중이에요</p>
+          <div data-player></div>
+        </div>
+        <div class="info">
+          <div class="message" role="status" data-message></div>
+          <button type="button" class="second" data-act="retry" hidden>다시 시도</button>
+          <div data-video>
+            <h3 data-title></h3>
+            <p class="channel"><a data-channel></a></p>
+            <div class="length" aria-hidden="true"><div data-bar></div></div>
+            <p class="length-text"><b data-length></b><span data-ends></span></p>
+          </div>
+          <button type="button" class="main" data-act="next">다른 거</button>
+          <p class="open"><a data-open target="_blank" rel="noopener">유튜브에서 열기</a></p>
+          <div class="source" data-source>
+            <p><b data-ai></b></p>
+            <p class="sub" data-question></p>
+            <p><a data-genrank>출처: GenRank.com</a></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="done" class="screen seeds" hidden>
+      <div class="wrap done">
+        <p class="logo">식기전에</p>
+        <EmptyBowl />
+        <h2 tabindex="-1"><span data-done></span><br />다 보여드렸어요</h2>
+        <p class="note">새 영상은 매일 확인해요.</p>
+        <div class="done-actions">
+          <button type="button" class="main" data-act="other-time"></button>
+          <button type="button" class="second" data-act="repick">다른 기분 고르기</button>
+          <button type="button" class="text" data-act="clear">본 기록 지우고 처음부터</button>
+        </div>
+      </div>
+    </section>
+
+    <dialog id="confirm-clear" aria-labelledby="clear-title">
+      <h2 id="clear-title">본 기록을 지울까요?</h2>
+      <p>이 브라우저에 저장한 나온 영상 기록이 모두 지워지고, 봤던 영상이 다시 나올 수 있어요.</p>
+      <form method="dialog">
+        <button class="main" value="clear">기록 지우기</button>
+        <button class="second" value="cancel">그대로 두기</button>
+      </form>
+    </dialog>
+  </main>
+  <script type="application/json" id="data" set:html={JSON.stringify(client).replaceAll('<', '\\u003c')} />
+  <script>import '../scripts/app.ts';</script>
+</Base>

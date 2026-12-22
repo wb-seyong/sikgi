@@ -1,0 +1,5 @@
+---
+interface Props { ai: number; total: number }
+const { ai, total } = Astro.props;
+---
+<span class="dots" aria-hidden="true">{Array.from({ length: total }, (_, i) => <i class:list={{ on: i < ai }} />)}</span>

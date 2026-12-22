@@ -1,0 +1,25 @@
+---
+// 시간과 기분 버튼. 고르기 화면과 PC 영상 화면이 같이 쓴다
+import { SLOTS } from '../lib/rules.ts';
+import { genres } from '../lib/data.ts';
+interface Props { part: 'time' | 'mood' }
+const START = 20;
+---
+{Astro.props.part === 'time' ? (
+  <div class="times" role="group" aria-label="식사 시간">
+    {SLOTS.map((s) => (
+      <button type="button" class="time" data-time={s.time} aria-pressed={s.time === START ? 'true' : 'false'}>
+        <span>{s.short}</span><small data-why></small>
+      </button>
+    ))}
+  </div>
+) : (
+  <div class="moods" role="group" aria-label="기분">
+    <button type="button" class="mood" data-mood="any" disabled={genres.every((g) => g.closed[START])}><span>아무거나</span><small data-why></small></button>
+    {genres.map((g) => (
+      <button type="button" class="mood" data-mood={g.slug} disabled={!!g.closed[START]}>
+        <span>{g.name}</span><small data-why>{g.closed[START]}</small>
+      </button>
+    ))}
+  </div>
+)}

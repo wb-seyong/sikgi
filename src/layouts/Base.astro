@@ -1,0 +1,55 @@
+---
+import '@fontsource/do-hyeon/400.css';
+import '@fontsource/ibm-plex-sans-kr/400.css';
+import '@fontsource/ibm-plex-sans-kr/500.css';
+import '@fontsource/ibm-plex-sans-kr/600.css';
+import '../styles/global.css';
+import { genres } from '../lib/data.ts';
+import { link } from '../lib/link.ts';
+
+interface Props { title: string; description: string; path?: string; og?: string; noindex?: boolean }
+const { title, description, path = '', og = 'default', noindex = false } = Astro.props;
+const canonical = new URL(link(path), Astro.site).href;
+const image = new URL(link(`og/${og}.png`), Astro.site).href;
+---
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta name="theme-color" content="#ffc43d" />
+    {noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />}
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="식기전에" />
+    <meta property="og:locale" content="ko_KR" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    {!noindex && <meta property="og:url" content={canonical} />}
+    <meta property="og:image" content={image} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={title} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href={link('favicon.svg')} type="image/svg+xml" />
+    <link rel="sitemap" href={link('sitemap.xml')} />
+  </head>
+  <body>
+    <slot />
+    <footer class="footer">
+      <nav aria-label="장르별 채널">
+        {genres.map((g) => <a href={link(`genre/${g.slug}/`)}>{g.title}</a>)}
+      </nav>
+      <nav aria-label="안내">
+        <a href={link('about/')}>식기전에 소개</a>
+        <a href={link('privacy/')}>개인정보 안내</a>
+        <a href={link('terms/')}>이용 안내</a>
+        <a href="https://www.youtube.com/t/terms">유튜브 약관</a>
+        <a href="https://policies.google.com/privacy">구글 개인정보처리방침</a>
+      </nav>
+      <p>영상은 유튜브에서 제공해요. 추천 채널 출처: <a href="https://www.genrank.com/">GenRank.com</a></p>
+    </footer>
+  </body>
+</html>

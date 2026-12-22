@@ -41,7 +41,7 @@ async function fetchGenrank(have: RawGenrank | null): Promise<RawGenrank> {
   }
   const results: RawGenrank['results'] = {};
   for (const g of genres) {
-    const r = await get<Results>(`/questions/${g.questionSlug}/results?language=ko&week=${week}`);
+    const r: Results = await get<Results>(`/questions/${g.questionSlug}/results?language=ko&week=${week}`);
     if (r.week_start !== week) throw new Error(`GenRank: ${g.slug}의 주가 달라요 (${r.week_start})`);
     results[g.slug] = {
       question: { text: r.question.text, status: r.question.status },
