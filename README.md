@@ -10,7 +10,7 @@
 
 ## 실행 방법
 
-Node.js 22.18 이상이 필요해요.
+Node.js 22.23.4 이상이 필요해요.
 
 ```bash
 npm install
