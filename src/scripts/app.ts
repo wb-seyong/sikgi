@@ -4,10 +4,10 @@ import { DAY, KEEP_DAYS, SLOTS, type Time, type Video } from '../lib/rules.ts';
 import { Seen } from '../lib/seen.ts';
 import { Player } from './player.ts';
 
-/** 브라우저 기록 한 칸. 주소는 그대로 두고 이 값만 바꾼다 */
+/** 브라우저 기록 한 칸. 주소는 그대로 두고 이 값만 바꾼다. want는 공유받은 영상 ID */
 type View =
   | { screen: 'pick' }
-  | { screen: 'result' | 'done'; time: Time; mood: string; channel?: string; genre?: string; video?: Video; fromPick?: boolean };
+  | { screen: 'result' | 'done'; time: Time; mood: string; channel?: string; genre?: string; video?: Video; fromPick?: boolean; want?: string };
 type Choice = Exclude<View, { screen: 'pick' }>;
 
 const data = JSON.parse(document.getElementById('data')!.textContent!) as ClientData;
@@ -70,6 +70,7 @@ function drawControls() {
 }
 
 function drawVideo(v: Choice) {
+  $('[data-share-note]').textContent = '';
   const { video, genre } = v;
   $('[data-wait]').hidden = false;
   $('[data-wait]').textContent = '고르는 중이에요';
@@ -145,11 +146,13 @@ function save(next: View, how: 'push' | 'replace') {
   else history.replaceState(next, '', base);
 }
 
+type Condition = Pick<Choice, 'time' | 'mood' | 'channel' | 'fromPick' | 'want'>;
+
 /** 조건에 맞는 영상을 하나 골라 보여준다 */
-async function choose(c: Pick<Choice, 'time' | 'mood' | 'channel' | 'fromPick'>, how: 'push' | 'replace') {
+async function choose(c: Condition, how: 'push' | 'replace') {
   const my = ++turn;
-  const { time: t, mood, channel, fromPick } = c;
-  const now: Choice = { screen: 'result', time: t, mood, channel, fromPick };
+  const { time: t, mood, channel, fromPick, want } = c;
+  const now: Choice = { screen: 'result', time: t, mood, channel, fromPick, want };
   save(now, how);
   player.close();
   draw(now);
@@ -159,10 +162,11 @@ async function choose(c: Pick<Choice, 'time' | 'mood' | 'channel' | 'fromPick'>,
       const all = await load(genre, t);
       if (my !== turn) return;
       const list = channel ? all.filter((v) => v.channel === channel) : all;
-      const video = pickVideo(list, seen.all, (id) => data.channels[id].ai, genreOf(genre)!.aiTotal);
+      const video = (want && list.find((v) => v.id === want)) || pickVideo(list, seen.all, (id) => data.channels[id].ai, genreOf(genre)!.aiTotal);
       if (!video) continue;
+      if (want && video.id !== want) say('보내준 영상이 지금 목록에 없어서, 같은 조건으로 다른 영상을 골랐어요.');
       seen.add(video.id);
-      const next: Choice = { ...now, genre, video };
+      const next: Choice = { ...now, want: undefined, genre, video };
       save(next, 'replace');
       draw(next);
       return void play(video.id, my);
@@ -215,9 +219,35 @@ function restore(v: View | null, focus: boolean) {
   draw(v, focus);
 }
 
+/** 지금 영상을 여는 주소를 보낸다. "아무거나"로 골랐어도 실제 장르를 담는다 */
+async function share() {
+  if (view.screen !== 'result' || !view.video || !view.genre) return;
+  const { video, genre, time: t } = view;
+  const url = new URL(`${base}?${new URLSearchParams({ time: String(t), mood: genre, v: video.id })}`, location.origin).href;
+  const note = (text: string) => {
+    if (view.screen === 'result' && view.video?.id === video.id) $('[data-share-note]').textContent = text;
+  };
+  note('');
+  const button = $<HTMLButtonElement>('[data-act="share"]');
+  button.disabled = true; // 보내기 창이 떠 있는 동안 두 번 열리지 않게 한다
+  try {
+    if (navigator.share) {
+      try {
+        return await navigator.share({ title: '식기전에', text: `${video.title} (${lengthText(video.sec)})`, url });
+      } catch (e) {
+        if ((e as Error).name === 'AbortError') return; // 사용자가 취소했다
+      }
+    }
+    await navigator.clipboard.writeText(url);
+    note('주소를 복사했어요');
+  } catch {
+    note(`주소를 복사하지 못했어요. 이 주소를 직접 복사해 주세요: ${url}`);
+  } finally { button.disabled = false; }
+}
+
 // ── 누르기 ──────────────────────────────
 
-function pickAgain(c: Pick<Choice, 'time' | 'mood' | 'channel' | 'fromPick'>, how: 'push' | 'replace' = 'replace') {
+function pickAgain(c: Condition, how: 'push' | 'replace' = 'replace') {
   fails = 0;
   say('');
   void choose(c, how);
@@ -242,6 +272,7 @@ const actions: Record<string, () => void> = {
     const t = otherTime(view);
     if (t) pickAgain({ time: t, mood: view.mood, fromPick: view.fromPick });
   },
+  share: () => void share(),
   clear: () => { confirmBox.returnValue = ''; confirmBox.showModal(); },
 };
 
@@ -274,11 +305,16 @@ addEventListener('popstate', (e) => restore(e.state as View | null, true));
 const query = new URLSearchParams(location.search);
 const askedTime = SLOTS.find((s) => String(s.time) === query.get('time'))?.time;
 const askedMood = query.get('mood') ?? '';
+const want = query.get('v') || undefined;
 if (askedTime && isOpen(askedTime, askedMood)) {
   const channel = Object.keys(data.channels).find((id) => data.channels[id].slug === query.get('channel'));
-  pickAgain({ time: askedTime, mood: askedMood, channel });
+  pickAgain({ time: askedTime, mood: askedMood, channel, want });
 } else {
   const saved = history.state as View | null;
   if (location.search) save({ screen: 'pick' }, 'replace');
   restore(saved?.screen ? saved : null, false);
+  if (want) {
+    if (askedTime) { time = askedTime; drawControls(); }
+    $('[data-gone]').textContent = '보내준 영상이 지금 목록에 없어요. 시간과 기분을 골라주세요.';
+  }
 }

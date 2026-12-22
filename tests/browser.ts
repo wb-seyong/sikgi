@@ -297,6 +297,94 @@ try {
       assert.match(p.url(), /channel\/shortbox\/$/);
     }),
 
+    check('공유 창으로 보내고, 취소는 조용히 넘어간다', async (p) => {
+      await p.addInitScript(() => {
+        const w = window as unknown as { sent: ShareData[]; cancel: boolean };
+        w.sent = [];
+        navigator.share = async (d) => { if (w.cancel) throw new DOMException('취소', 'AbortError'); w.sent.push(d!); };
+      });
+      await p.goto(URL_);
+      await mood(p, '아무거나');
+      await picked(p);
+      await shot(p, '17-보내기-390');
+      const button = p.getByRole('button', { name: '친구에게 보내기' });
+      await button.click();
+      await p.locator('[data-act="share"]:enabled').waitFor();
+      const [sent] = await p.evaluate(() => (window as unknown as { sent: ShareData[] }).sent);
+      const url = new URL(sent.url!);
+      assert.equal(url.origin + url.pathname, URL_);
+      assert.equal(url.searchParams.get('time'), '20');
+      assert.ok(['funny', 'mukbang', 'travel', 'animal', 'movie', 'it', 'money'].includes(url.searchParams.get('mood')!), '실제 장르가 아니에요');
+      assert.equal(url.searchParams.get('v'), (await shown(p))[0]);
+      await p.evaluate(() => { (window as unknown as { cancel: boolean }).cancel = true; });
+      await button.click();
+      await p.locator('[data-act="share"]:enabled').waitFor();
+      assert.equal(await p.locator('[data-share-note]').textContent(), '');
+      // 받은 사람에게 같은 영상이 열린다. 이미 본 영상이어도 열린다
+      const sentTitle = await title(p);
+      await p.goto(sent.url!);
+      await picked(p);
+      assert.equal(await title(p), sentTitle);
+      assert.equal(await p.locator('[data-message]').textContent(), '');
+      assert.equal(p.url(), URL_);
+      await p.locator('[data-act="next"]').click();
+      await picked(p);
+      assert.equal(new Set(await shown(p)).size, 2);
+    }),
+
+    check('공유 창이 없으면 주소를 복사하고, 복사도 막히면 주소를 보여준다', async (p) => {
+      await p.addInitScript(() => {
+        Object.defineProperty(navigator, 'share', { value: undefined });
+        const w = window as unknown as { copied: string; blocked: boolean };
+        Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t: string) => { if (w.blocked) throw new DOMException('막힘', 'NotAllowedError'); w.copied = t; } } });
+      });
+      await p.goto(URL_);
+      await mood(p, '웃긴 거');
+      await picked(p);
+      await p.getByRole('button', { name: '친구에게 보내기' }).click();
+      await p.getByText('주소를 복사했어요').waitFor();
+      await shot(p, '18-주소-복사-1280');
+      assert.match(await p.evaluate(() => (window as unknown as { copied: string }).copied), /\/sikgi\/\?time=20&mood=funny&v=[\w-]{11}$/);
+      await p.evaluate(() => { (window as unknown as { blocked: boolean }).blocked = true; });
+      await p.getByRole('button', { name: '친구에게 보내기' }).click();
+      await p.getByText('주소를 복사하지 못했어요').waitFor();
+      await noOverflow(p);
+      await p.locator('[data-act="next"]').click();
+      await picked(p);
+      assert.equal(await p.locator('[data-share-note]').textContent(), '');
+    }, { ...PC, isMobile: false, hasTouch: false }),
+
+    check('목록에 없는 영상이나 잘못된 공유 주소도 오류 없이 처리한다', async (p) => {
+      const gone = p.getByText('보내준 영상이 지금 목록에 없어서');
+      for (const v of ['AAAAAAAAAAA', '%3Cimg%20src=x%20onerror=alert(1)%3E', 'x'.repeat(3000), '%E0%A4%A']) {
+        await p.goto(`${URL_}?time=20&mood=funny&v=${v}`);
+        await picked(p);
+        await gone.waitFor();
+        assert.equal(await p.locator('[data-now]').textContent(), '20분, 웃긴 거');
+      }
+      await shot(p, '19-없는-영상-390');
+      for (const q of ['time=40&mood=mukbang&v=AAAAAAAAAAA', 'time=99&mood=funny&v=AAAAAAAAAAA', 'time=20&mood=__proto__&v=AAAAAAAAAAA', 'v=AAAAAAAAAAA']) {
+        await p.goto(`${URL_}?${q}`);
+        await p.locator('#pick').getByText('보내준 영상이 지금 목록에 없어요').waitFor();
+        assert.equal(p.url(), URL_);
+      }
+      await noOverflow(p);
+      await shot(p, '20-막힌-칸-공유-390');
+      // 다른 장르의 영상 ID는 이 조건의 목록에 없는 것으로 본다
+      const other = (await listIds(p, 'it-20'))[0];
+      await p.goto(`${URL_}?time=20&mood=funny&v=${other}`);
+      await gone.waitFor();
+      // 목록을 못 받았다가 다시 시도해도 받은 영상을 잊지 않는다
+      const id = (await listIds(p, 'funny-20'))[0];
+      await p.route('**/videos/*.json', (r) => r.abort());
+      await p.goto(`${URL_}?time=20&mood=funny&v=${id}`);
+      await p.getByText('영상 목록을 받지 못했어요').waitFor();
+      await p.unroute('**/videos/*.json');
+      await p.getByRole('button', { name: '다시 시도' }).click();
+      await picked(p);
+      assert.deepEqual(await shown(p), [id]);
+    }),
+
     check('나머지 페이지와 잘못된 주소', async (p) => {
       for (const path of ['about/', 'privacy/', 'terms/']) {
         await p.goto(URL_ + path);

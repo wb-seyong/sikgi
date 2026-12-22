@@ -29,6 +29,7 @@ import { link } from '../lib/link.ts';
             <p class="note" data-expired hidden={!!collectedAt}>
               영상 목록을 한동안 새로 받지 못해서 지금은 골라드릴 수 없어요. 나중에 다시 와주세요.
             </p>
+            <p class="note" role="status" data-gone></p>
             <noscript><p class="note">영상을 고르려면 브라우저에서 자바스크립트를 켜주세요. 추천 채널은 아래 링크에서 볼 수 있어요.</p></noscript>
             <p class="note">누르면 바로 한 편 골라드려요. 추천 채널 출처: <a href="https://www.genrank.com/">GenRank.com</a></p>
           </div>
@@ -63,7 +64,11 @@ import { link } from '../lib/link.ts';
             <p class="length-text"><b data-length></b><span data-ends></span></p>
           </div>
           <button type="button" class="main" data-act="next">다른 거</button>
-          <p class="open"><a data-open target="_blank" rel="noopener">유튜브에서 열기</a></p>
+          <div class="open">
+            <a data-open target="_blank" rel="noopener">유튜브에서 열기</a>
+            <button type="button" data-act="share">친구에게 보내기</button>
+          </div>
+          <p class="share-note" role="status" data-share-note></p>
           <div class="source" data-source>
             <p><b data-ai></b></p>
             <p class="sub" data-question></p>

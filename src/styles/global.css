@@ -29,6 +29,7 @@ button:disabled { cursor: not-allowed; }
 a.logo { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
 .seeds { background: var(--bg) url('/sikgi/seeds.svg'); }
 /* 작은 글씨 뒤에는 깨 무늬를 깔지 않는다 */
+.note:empty { display: none; }
 .note { background: var(--bg); font-size: .8125rem; line-height: 1.5; width: fit-content; }
 
 .main, .second {
@@ -37,7 +38,8 @@ a.logo { display: inline-flex; align-items: center; min-height: 44px; text-decor
   text-align: center; text-decoration: none;
 }
 .second { min-height: 56px; background: var(--surface); color: var(--ink); font-size: 1.25rem; }
-.main:hover:not(:disabled) { text-decoration: underline; }
+/* 휴대폰에서는 누른 뒤 밑줄이 남으므로 마우스를 쓸 때만 */
+@media (hover: hover) { .main:hover:not(:disabled) { text-decoration: underline; } }
 .main:disabled { background: var(--track); color: var(--ink); }
 .text { min-height: 48px; border: 0; background: var(--bg); text-decoration: underline; }
 
@@ -83,7 +85,10 @@ a.logo { display: inline-flex; align-items: center; min-height: 44px; text-decor
 .length { height: 18px; margin-top: 12px; border-radius: 9px; background: var(--track); overflow: hidden; }
 .length div { height: 100%; background: var(--accent); }
 .length-text { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; margin-top: 6px; font-size: .9375rem; }
-.open { text-align: center; font-weight: 500; }
+.open { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 28px; font-weight: 500; }
+.open button { min-height: 44px; padding: 0; border: 0; background: none; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+.share-note { text-align: center; font-size: .9375rem; }
+.share-note:empty { display: none; }
 .open a, .source a { display: inline-flex; align-items: center; min-height: 44px; }
 .source { padding-top: 14px; border-top: 1px solid var(--line); font-size: .9375rem; }
 .source .sub { font-size: .875rem; }
