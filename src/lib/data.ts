@@ -37,7 +37,8 @@ export const genres = read<Genre[]>('genres.json')!.map((g) => {
     }))
     .filter((c) => c.times.length)
     .sort((a, b) => b.ai - a.ai);
-  return { ...g, aiTotal: ai.total, videos, closed, channels, times: SLOTS.filter((s) => !closed[s.time]).map((s) => s.time) };
+  const genrankUrl = `https://www.genrank.com/ko-kr/q/${g.questionSlug}`;
+  return { ...g, genrankUrl, aiTotal: ai.total, videos, closed, channels, times: SLOTS.filter((s) => !closed[s.time]).map((s) => s.time) };
 });
 
 /** 유튜브 데이터를 받은 때. 쓸 수 있는 데이터가 없으면 null */
