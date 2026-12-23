@@ -29,9 +29,9 @@ const others = g.channels.filter((o) => o.slug !== c.slug);
     <div class="wrap narrow body">
       <h2>이 채널에서 고를 수 있는 영상</h2>
       <ul class="channels">
-        {SLOTS.map((s) => {
+        {SLOTS.filter((s) => c.times.includes(s.time)).map((s) => {
           const n = g.videos[s.time].filter((v) => v.channel === c.id).length;
-          return <li><span>{s.label}<span class="sub"> ({s.from}분 이상 {s.to}분 미만)</span></span><span class="count">{n ? `${n}개` : '없어요'}</span></li>;
+          return <li><span>{s.label}<span class="sub"> ({s.from}분 이상 {s.to}분 미만)</span></span><span class="count">{n}개</span></li>;
         })}
       </ul>
       <p class="sub">최근에 올린 영상 최대 500개 중에서 셌어요.{g.maxAgeDays && ` 오래된 정보가 섞이지 않게 ${g.maxAgeDays === 730 ? '2년' : `${g.maxAgeDays}일`} 안에 올린 영상만 골라요.`}</p>

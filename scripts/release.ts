@@ -24,8 +24,17 @@ export function lock(path: string, now = Date.now()): (() => void) | null {
 const filesIn = (dir: string) =>
   readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
 
+/** 태그, script, style을 뺀 글. 자바스크립트 없이 읽는 도구가 보는 내용이다 */
+export const textOf = (html: string) =>
+  html.replace(/<!--.*?-->|<(script|style)\b.*?<\/\1>/gs, ' ').replace(/<[^>]+>/g, ' ')
+    .replace(/&quot;|&#34;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ').trim();
+
+// 데이터가 정상일 때 첫 HTML에 있으면 고장으로 읽힐 말. 한 장르만 영상이 모자란 것은 실제 상태라서 넣지 않는다
+const BROKEN = /지 못(?:해|했)|수 없어요\. 나중에|못 틀어요|다시 시도|고르는 중|다 보여드렸어요|목록에 없어|데이터가 없|영상이 없|실패|고장|오류/;
+
 /** 공개해도 되는지 본다. 문제 목록을 돌려주며, 비어 있으면 통과다. purged는 보관 기한 때문에 영상 데이터를 지운 상태 */
-export function inspect(dir: string, genres: Pick<Genre, 'slug'>[], keys: string[], purged = false): string[] {
+export function inspect(dir: string, genres: Pick<Genre, 'slug' | 'questionSlug'>[], keys: string[], purged = false): string[] {
   const bad: string[] = [];
   for (const page of ['index.html', '404.html', ...genres.map((g) => `genre/${g.slug}/index.html`)]) {
     if (!existsSync(join(dir, page)) || !/<h1[\s>]/.test(readFileSync(join(dir, page), 'utf8'))) bad.push(`${page}이 없거나 비었어요`);
@@ -38,6 +47,12 @@ export function inspect(dir: string, genres: Pick<Genre, 'slug'>[], keys: string
       if (!open.length) bad.push('고를 수 있는 칸이 하나도 없어요');
       for (const f of open) if (!(JSON.parse(readFileSync(join(dir, 'videos', f), 'utf8')) as unknown[]).length) bad.push(`videos/${f}이 비었어요`);
     } catch { bad.push('첫 화면의 데이터를 읽을 수 없어요'); }
+    for (const f of filesIn(dir).filter((x) => x.endsWith('.html'))) {
+      const found = BROKEN.exec(textOf(readFileSync(f, 'utf8')));
+      if (found) bad.push(`${f.slice(dir.length + 1)}에 고장으로 읽힐 말이 있어요: "${found.input.slice(Math.max(0, found.index - 20), found.index + 20)}"`);
+    }
+    const first = readFileSync(join(dir, 'index.html'), 'utf8').replace(/<script\b.*?<\/script>/gs, '');
+    for (const g of genres) if (!first.includes(`href="https://www.genrank.com/ko-kr/q/${g.questionSlug}"`)) bad.push(`첫 화면에 ${g.slug}의 GenRank 질문 링크가 없어요`);
   }
   if (keys.length < 2 || keys.some((k) => k.length < 10)) bad.push('API 키를 읽지 못해 노출 검사를 할 수 없어요');
   else if (existsSync(dir)) for (const f of filesIn(dir)) {

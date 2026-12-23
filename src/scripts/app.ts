@@ -2,6 +2,7 @@ import type { ClientData } from '../lib/data.ts';
 import { endsText, lengthText, pickVideo, shuffle } from '../lib/pick.ts';
 import { DAY, KEEP_DAYS, SLOTS, type Time, type Video } from '../lib/rules.ts';
 import { Seen } from '../lib/seen.ts';
+import { CHOOSING, EXPIRED, TEXT } from '../lib/text.ts';
 import { Player } from './player.ts';
 
 /** 브라우저 기록 한 칸. 주소는 그대로 두고 이 값만 바꾼다. want는 공유받은 영상 ID */
@@ -40,7 +41,14 @@ const whyClosed = (t: Time, mood: string) => (expired || isOpen(t, mood) ? '' : 
 
 function say(text: string, retry = false) {
   $('[data-message]').textContent = text;
-  $('[data-act="retry"]').hidden = !retry;
+  const b = $('[data-act="retry"]');
+  b.textContent = retry ? '다시 시도' : '';
+  b.hidden = !retry;
+}
+
+/** 첫 HTML에서 비워 둔 문구를 보여주기 직전에 채운다 */
+function fill(root: HTMLElement) {
+  for (const el of root.querySelectorAll<HTMLElement>('[data-text]')) el.textContent = TEXT[el.dataset.text!];
 }
 
 function drawControls() {
@@ -49,7 +57,7 @@ function drawControls() {
   $('[data-dash]').setAttribute('stroke-dasharray', `${(len * time) / 40} ${len + 1}`);
   $('[data-big]').textContent = String(time);
   $('[data-unit]').textContent = slot.label.replace(/^\d+/, '');
-  $('[data-expired]').hidden = !expired;
+  if (expired) $('[data-expired]').textContent = EXPIRED;
 
   const mood = view.screen === 'pick' ? null : view.mood;
   for (const b of $$<HTMLButtonElement>('[data-time]')) {
@@ -73,7 +81,7 @@ function drawVideo(v: Choice) {
   $('[data-share-note]').textContent = '';
   const { video, genre } = v;
   $('[data-wait]').hidden = false;
-  $('[data-wait]').textContent = '고르는 중이에요';
+  $('[data-wait]').textContent = CHOOSING;
   for (const sel of ['[data-video]', '[data-source]', '.open']) $(sel).style.visibility = video ? '' : 'hidden';
   $<HTMLButtonElement>('[data-act="next"]').disabled = !video;
   if (!video || !genre) return;
@@ -104,6 +112,7 @@ function draw(next: View, focus = true) {
   clearTimeout(failTimer);
   if (next.screen !== 'pick') time = next.time;
   for (const s of ['pick', 'result', 'done']) document.getElementById(s)!.hidden = s !== next.screen;
+  document.getElementById('where')!.hidden = next.screen !== 'pick';
   document.body.dataset.screen = next.screen;
   drawControls();
   if (next.screen !== 'result') player.close();
@@ -115,6 +124,7 @@ function draw(next: View, focus = true) {
     drawVideo(next);
   }
   if (next.screen === 'done') {
+    fill($('#done'));
     const label = `${slotOf(next.time).label}짜리는`;
     $('[data-done]').textContent = next.channel ? `${data.channels[next.channel].name} ${label}` : label;
     const other = otherTime(next);
@@ -258,7 +268,7 @@ const actions: Record<string, () => void> = {
   retry: () => {
     if (view.screen !== 'result') return;
     say('');
-    if (view.video) { $('[data-wait]').textContent = '고르는 중이에요'; void play(view.video.id, ++turn); }
+    if (view.video) { $('[data-wait]').textContent = CHOOSING; void play(view.video.id, ++turn); }
     else pickAgain(view);
   },
   repick: () => {
@@ -273,7 +283,7 @@ const actions: Record<string, () => void> = {
     if (t) pickAgain({ time: t, mood: view.mood, fromPick: view.fromPick });
   },
   share: () => void share(),
-  clear: () => { confirmBox.returnValue = ''; confirmBox.showModal(); },
+  clear: () => { fill(confirmBox); confirmBox.returnValue = ''; confirmBox.showModal(); },
 };
 
 const confirmBox = $<HTMLDialogElement>('#confirm-clear');

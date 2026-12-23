@@ -3,17 +3,18 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlink
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { activate, expire, inspect, lock, prepare } from '../scripts/release.ts';
+import { activate, expire, inspect, lock, prepare, textOf } from '../scripts/release.ts';
 import { DAY } from '../src/lib/rules.ts';
+import { CHOOSING, EXPIRED, TEXT } from '../src/lib/text.ts';
 
 const KEYS = ['test-key-genrank', 'test-key-youtube'];
-const GENRES = [{ slug: 'a' }, { slug: 'b' }];
+const GENRES = [{ slug: 'a', questionSlug: 'q-a' }, { slug: 'b', questionSlug: 'q-b' }];
 const temp = () => mkdtempSync(join(tmpdir(), 'sikgi-'));
 
 function site(dir: string, { open = true, collectedAt = new Date().toISOString() } = {}) {
   for (const d of ['genre/a', 'genre/b', 'videos']) mkdirSync(join(dir, d), { recursive: true });
   const data = { genres: GENRES.map((g) => ({ ...g, closed: { 20: open ? null : '영상이 적어요' } })) };
-  writeFileSync(join(dir, 'index.html'), `<h1>x</h1><script type="application/json" id="data">${JSON.stringify(data)}</script>`);
+  writeFileSync(join(dir, 'index.html'), `<h1>x</h1>${GENRES.map((g) => `<a href="https://www.genrank.com/ko-kr/q/${g.questionSlug}">x</a>`).join('')}<script type="application/json" id="data">${JSON.stringify(data)}</script>`);
   for (const p of ['404.html', 'genre/a/index.html', 'genre/b/index.html']) writeFileSync(join(dir, p), '<h1>x</h1>');
   for (const g of GENRES) writeFileSync(join(dir, `videos/${g.slug}-20.json`), '[{"id":"x"}]');
   writeFileSync(join(dir, 'version.json'), JSON.stringify({ collectedAt }));
@@ -22,7 +23,7 @@ function site(dir: string, { open = true, collectedAt = new Date().toISOString()
 
 test('검사: 정상이면 통과하고 빠진 것이 있으면 막는다', () => {
   assert.deepEqual(inspect(site(temp()), GENRES, KEYS), []);
-  assert.match(inspect(site(temp()), [...GENRES, { slug: 'c' }], KEYS).join(), /genre\/c/);
+  assert.match(inspect(site(temp()), [...GENRES, { slug: 'c', questionSlug: 'q-c' }], KEYS).join(), /genre\/c/);
   assert.match(inspect(temp(), GENRES, KEYS).join(), /index\.html/);
   const closed = site(temp(), { open: false });
   assert.match(inspect(closed, GENRES, KEYS).join(), /고를 수 있는 칸/);
@@ -30,6 +31,23 @@ test('검사: 정상이면 통과하고 빠진 것이 있으면 막는다', () =
   const empty = site(temp());
   writeFileSync(join(empty, 'videos/a-20.json'), '[]');
   assert.match(inspect(empty, GENRES, KEYS).join(), /a-20/);
+});
+
+test('검사: 정상인데 고장으로 읽힐 말이 있거나 GenRank 질문 링크가 빠지면 막는다', () => {
+  assert.equal(textOf('<!-- 실패 --><style>실패</style><p hidden>한 &quot;줄&quot;</p>\n<script type="a">실패</script>'), '한 "줄"');
+  const change = (file: string, from: string, to: string, opt = {}) => {
+    const dir = site(temp(), opt);
+    writeFileSync(join(dir, file), readFileSync(join(dir, file), 'utf8').replace(from, to));
+    return dir;
+  };
+  for (const say of [EXPIRED, CHOOSING, TEXT.done, '영상 목록을 받지 못했어요', '이 영상은 여기서 못 틀어요', '다시 시도']) {
+    assert.match(inspect(change('genre/a/index.html', '</h1>', `</h1><p hidden>${say}</p>`), GENRES, KEYS).join(), /genre\/a\/index\.html에 고장으로/, say);
+  }
+  assert.match(inspect(change('index.html', 'q/q-b', 'q/'), GENRES, KEYS).join(), /b의 GenRank 질문 링크/);
+  // 스크립트 안의 주소는 링크로 치지 않는다
+  assert.match(inspect(change('index.html', '<a href="https://www.genrank.com/ko-kr/q/q-a">x</a>', '<script>x=\'href="https://www.genrank.com/ko-kr/q/q-a"\'</script>'), GENRES, KEYS).join(), /a의 GenRank 질문 링크/);
+  // 데이터가 정말 없으면 안내 화면을 공개한다
+  assert.deepEqual(inspect(change('index.html', '</h1>', `</h1><p>${EXPIRED}</p>`, { open: false }), GENRES, KEYS, true), []);
 });
 
 test('검사: 키가 들어 있거나 키를 읽지 못하면 막고, 키 값은 적지 않는다', () => {

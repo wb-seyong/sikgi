@@ -66,6 +66,17 @@ a.logo { display: inline-flex; align-items: center; min-height: 44px; text-decor
 :is(.mood, .time):disabled span { opacity: .55; }
 @media (hover: hover) { :is(.mood, .time):hover:not(:disabled) span { text-decoration: underline; text-underline-offset: 4px; } }
 
+.tagline { margin-top: 6px; font-size: .9375rem; }
+
+/* 어디서 골라오나요? */
+.where { padding-block: 32px 12px; }
+.where > p { margin-top: 10px; }
+.asked { margin: 14px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.asked li { padding: 14px 0 6px; border-bottom: 1px solid var(--line); }
+.asked h3 { margin-bottom: 4px; font: 400 1.3125rem/1.3 var(--title); }
+.asked-links { display: flex; flex-wrap: wrap; gap: 0 20px; font-size: .9375rem; font-weight: 500; }
+.asked-links a { display: inline-flex; align-items: center; min-height: 44px; }
+
 /* 영상 */
 .bar { background: var(--bg); }
 .bar .wrap { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 10px; }
@@ -145,6 +156,12 @@ dialog .second { border: 2px solid var(--ink); }
   .pick-mood { margin-top: 0; }
   .bowl { width: 340px; }
   #pick .mood { min-height: 84px; }
+
+  .where { max-width: 1064px; padding-block: 48px 24px; }
+  .asked li { display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; gap: 24px; align-items: center; padding-block: 12px; }
+  .asked h3 { margin: 0; }
+  .asked-links { display: grid; justify-items: start; min-width: 180px; }
+  .asked-links a { min-height: 32px; }
 
   .bar .wrap { flex-wrap: wrap; padding-block: 20px; }
   a.bar-logo { display: inline-flex; }

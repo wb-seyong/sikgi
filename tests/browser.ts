@@ -1,10 +1,12 @@
 // 빌드한 화면을 실제 Chrome으로 확인한다. 먼저 npm run build
 // 재생 실패처럼 만들기 어려운 상황은 유튜브 스크립트를 가짜로 바꿔서 본다
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { preview } from 'astro';
 import { chromium, type BrowserContextOptions, type Page } from 'playwright-core';
+import { inspect } from '../scripts/release.ts';
+import type { Genre } from '../src/lib/types.ts';
 
 const PORT = 4329;
 const URL_ = `http://localhost:${PORT}/sikgi/`;
@@ -397,6 +399,38 @@ try {
       const res = await p.goto(`${URL_}channel/none/`);
       assert.equal(res!.status(), 404);
     }),
+
+    check('자바스크립트 없이도 무엇을 어디서 고르는지 읽힌다', async (p) => {
+      const genres = JSON.parse(readFileSync('genres.json', 'utf8')) as Genre[];
+      assert.deepEqual(inspect('dist', genres, ['not-a-real-key-1', 'not-a-real-key-2']), []);
+      await p.goto(URL_);
+      await p.getByText('밥 먹는 시간에 맞는 유튜브 영상을 하나만 골라드려요').waitFor();
+      const rows = p.locator('#where li');
+      assert.equal(await rows.count(), 7);
+      for (const [i, g] of genres.entries()) {
+        const row = rows.nth(i);
+        assert.match((await row.textContent())!, /추천받은 채널: .+ \d+곳/);
+        assert.ok((await row.textContent())!.includes(g.question));
+        assert.ok(await row.locator(`a[href="https://www.genrank.com/ko-kr/q/${g.questionSlug}"]`).isVisible());
+        assert.ok(await row.locator(`a[href="/sikgi/genre/${g.slug}/"]`).isVisible());
+      }
+      assert.equal(await p.locator('[data-expired]').isVisible(), false);
+    }, { javaScriptEnabled: false }),
+
+    ...[[390, PHONE], [1280, { ...PC, isMobile: false, hasTouch: false }]].map(([w, opt]) =>
+      check(`고르기 버튼이 한 화면에 다 보이고, 출처 영역은 고르기에서만 보인다 (${w})`, async (p) => {
+        await p.goto(URL_);
+        await p.evaluate(() => document.fonts.ready);
+        const last = (await p.locator('#pick .mood').last().boundingBox())!;
+        assert.ok(last.y + last.height <= p.viewportSize()!.height, `기분 버튼이 ${last.y + last.height}까지 내려가요`);
+        await noOverflow(p);
+        await p.screenshot({ path: `screenshots/21-첫화면-전체-${w}.png`, fullPage: true });
+        await mood(p, '웃긴 거');
+        await picked(p);
+        assert.equal(await p.locator('#where').isVisible(), false);
+        await p.goBack();
+        await p.locator('#where').waitFor();
+      }, opt as BrowserContextOptions)),
 
     check('30일 넘은 데이터는 쓰지 않는다', async (p) => {
       await p.clock.setFixedTime(Date.now() + 31 * 86_400_000);

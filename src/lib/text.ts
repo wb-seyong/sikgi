@@ -1,0 +1,15 @@
+// 특정 상황에만 보이는 문구. 첫 HTML에 있으면 글만 읽는 도구가 지금 상태로 잘못 읽으므로, 그 상황이 됐을 때만 넣는다
+export const EXPIRED = '영상 목록을 한동안 새로 받지 못해서 지금은 골라드릴 수 없어요. 나중에 다시 와주세요.';
+export const CHOOSING = '고르는 중이에요';
+
+/** data-text 자리에 넣을 문구 */
+export const TEXT: Record<string, string> = {
+  done: '다 보여드렸어요',
+  daily: '새 영상은 매일 확인해요.',
+  repick: '다른 기분 고르기',
+  clear: '본 기록 지우고 처음부터',
+  'clear-title': '본 기록을 지울까요?',
+  'clear-body': '이 브라우저에 저장한 나온 영상 기록이 모두 지워지고, 봤던 영상이 다시 나올 수 있어요.',
+  'clear-yes': '기록 지우기',
+  'clear-no': '그대로 두기',
+};
