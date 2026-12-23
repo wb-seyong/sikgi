@@ -54,6 +54,7 @@ export class Player {
 
   /** 확인창이 열려 있는 동안 멈춘다. 틀고 있던 것만 resume에서 이어진다 */
   pause() {
+    if (!this.yt) return; // 플레이어를 못 받았으면 YT도 없다
     const state = this.yt?.getPlayerState?.();
     this.held = state === YT.PlayerState?.PLAYING || state === YT.PlayerState?.BUFFERING;
     if (this.held) this.yt!.pauseVideo();

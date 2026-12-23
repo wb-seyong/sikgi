@@ -1,9 +1,9 @@
 import type { ClientData } from '../lib/data.ts';
 import { endsText, lengthText, pickVideo, shuffle } from '../lib/pick.ts';
-import { DAY, KEEP_DAYS, SLOTS, type Time, type Video } from '../lib/rules.ts';
+import { DAY, KEEP_DAYS, SLOTS, STALE_HOURS, type Time, type Video } from '../lib/rules.ts';
 import { Saved, readLast, readLater, type Later } from '../lib/saved.ts';
 import { Seen } from '../lib/seen.ts';
-import { CHOOSING, EXPIRED, TEXT } from '../lib/text.ts';
+import { CHOOSING, EXPIRED, TEXT, listText, staleText } from '../lib/text.ts';
 import { Player } from './player.ts';
 
 /** 브라우저 기록 한 칸. 주소는 그대로 두고 이 값만 바꾼다. want는 공유받은 영상 ID */
@@ -22,7 +22,8 @@ const seen = new Seen();
 const later = new Saved('sikgi:later', readLater);
 const last = new Saved('sikgi:last', readLast);
 const lists = new Map<string, Video[]>();
-const expired = !data.collectedAt || Date.now() - Date.parse(data.collectedAt) >= KEEP_DAYS * DAY;
+const listedAt = data.collectedAt ? Date.parse(data.collectedAt) : 0;
+let expired = Date.now() - listedAt >= KEEP_DAYS * DAY; // 받은 목록이 비어 있어도 참이 된다
 const pageTitle = document.title;
 
 let view: View = { screen: 'pick' };
@@ -85,6 +86,7 @@ function drawControls() {
   $('[data-big]').textContent = String(time);
   $('[data-unit]').textContent = slot.label.replace(/^\d+/, '');
   if (expired) $('[data-expired]').textContent = EXPIRED;
+  else for (const el of $$('[data-list]')) el.textContent = (Date.now() - listedAt > STALE_HOURS * 3_600_000 ? staleText : listText)(listedAt);
 
   const mood = view.screen === 'pick' ? null : view.mood;
   for (const b of $$<HTMLButtonElement>('[data-time]')) {
@@ -142,6 +144,8 @@ function draw(next: View, focus = true) {
   if (next.screen !== 'pick') time = next.time;
   for (const s of ['pick', 'result', 'done']) document.getElementById(s)!.hidden = s !== next.screen;
   document.getElementById('where')!.hidden = next.screen !== 'pick';
+  const today = document.getElementById('today'); // 고를 영상이 없던 날에는 첫 HTML에 없다
+  if (today) today.hidden = next.screen !== 'pick' || expired;
   document.body.dataset.screen = next.screen;
   drawControls();
   if (next.screen !== 'result') player.close();
@@ -201,6 +205,12 @@ async function choose(c: Condition, how: 'push' | 'replace') {
     for (const genre of mood === 'any' ? shuffle(openGenres(t)) : [mood]) {
       const all = await load(genre, t);
       if (my !== turn) return;
+      if (!all.length) {
+        // 열린 칸의 목록은 비어 있을 수 없다. 보관 기한이 되어 서버가 지운 것이다
+        expired = true;
+        save({ screen: 'pick' }, 'replace');
+        return draw({ screen: 'pick' });
+      }
       const list = channel ? all.filter((v) => v.channel === channel) : all;
       const video = (want && list.find((v) => v.id === want)) || pickVideo(list, seen.all, (id) => data.channels[id].ai, genreOf(genre)!.aiTotal);
       if (!video) continue;

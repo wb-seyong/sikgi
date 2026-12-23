@@ -1,6 +1,7 @@
 ---
 import Base from '../../layouts/Base.astro';
 import Dots from '../../components/Dots.astro';
+import { agreeNames } from '../../lib/answers.ts';
 import { bestTime, genres, weekLabel } from '../../lib/data.ts';
 import { link, pickLink } from '../../lib/link.ts';
 import { SLOTS } from '../../lib/rules.ts';
@@ -28,6 +29,8 @@ const rest = g.times.filter((t) => t !== best);
     </div></header>
     <div class="wrap narrow body">
       <div class="head-row"><h2>추천 채널</h2><span class="sub">최근 4주, {weekLabel} 측정</span></div>
+      <p>{weekLabel}에 AI {g.agree.total}곳이 한 답에는 {g.agree.places}곳이 나왔어요. <b>{agreeNames(g.agree)}</b></p>
+      <p class="sub">아래 추천 수는 최근 4주 답을 모은 거라 이 숫자와 다를 수 있어요. 모두 꼽았다고 더 좋은 채널이라는 뜻은 아니에요.</p>
       <ul class="channels">
         {g.channels.map((c) => (
           <li>
@@ -39,7 +42,7 @@ const rest = g.times.filter((t) => t !== best);
         ))}
       </ul>
       <p class="sub">"{g.question}"라고 물었을 때 나온 답을 셌어요. 추천 횟수는 품질 순위가 아니에요.</p>
-      <p><a href={g.genrankUrl}>출처: GenRank.com</a></p>
+      <p class="links"><a href={g.genrankUrl}>출처: GenRank.com</a></p>
       <h2>다른 기분</h2>
       <p class="links">{genres.filter((o) => o.slug !== g.slug).map((o) => <a href={link(`genre/${o.slug}/`)}>{o.name}</a>)}</p>
     </div>

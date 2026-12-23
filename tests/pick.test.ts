@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { endsText, lengthText, pickVideo, shuffle, weight } from '../src/lib/pick.ts';
 import type { Video } from '../src/lib/rules.ts';
-import { findTitle, rowText, sourceText, sum, totalText } from '../src/lib/answers.ts';
-import { DAY } from '../src/lib/rules.ts';
+import { agreeNames, agreeText, agreeTitle, leastAgreed, lengthTitle, sourceText, sum, totalText } from '../src/lib/answers.ts';
+import { DAY, type Time } from '../src/lib/rules.ts';
 import { readLast, readLater, Saved, type Later } from '../src/lib/saved.ts';
 import { Seen } from '../src/lib/seen.ts';
+import { dateText, listText, staleText } from '../src/lib/text.ts';
+import { pickToday } from '../src/lib/today.ts';
 
 const make = (channel: string, n: number): Video[] =>
   Array.from({ length: n }, (_, i) => ({ id: `${channel}${i}`, title: '', channel, sec: 900 }));
@@ -103,14 +105,47 @@ test('담아둔 값이나 지난번 값이 깨졌거나 저장이 막혀도 동�
   assert.equal(full.get()!.mood, 'it');
 });
 
+test('모두 꼽은 채널 수에 따라 제목과 문장이 바뀐다', () => {
+  const g = (title: string, n: number) => ({ title, agree: { total: 6, places: 20, all: Array.from({ length: n }, (_, i) => `채널${i}`) } });
+  const title = (...list: ReturnType<typeof g>[]) => agreeTitle(leastAgreed(list)).join(' ');
+  assert.equal(title(g('웃긴 유튜브 채널', 0), g('먹방 유튜브 채널', 0)), 'AI 6곳이 모두 꼽은 웃긴 채널은 0곳이에요');
+  assert.equal(title(g('웃긴 유튜브 채널', 1), g('먹방 유튜브 채널', 0)), 'AI 6곳이 모두 꼽은 먹방 채널은 0곳이에요');
+  assert.equal(title(g('웃긴 유튜브 채널', 3), g('IT 유튜브 채널', 2)), 'AI 6곳이 모두 꼽은 IT 채널은 2곳이에요');
+  assert.equal(agreeText(g('', 0).agree), '20곳이 나왔는데, 6곳이 모두 꼽은 채널은 하나도 없어요.');
+  assert.equal(agreeText(g('', 2).agree), '20곳이 나왔는데, 6곳이 모두 꼽은 채널은 2곳이에요.');
+  assert.equal(agreeNames(g('', 2).agree), '6곳이 모두 꼽은 채널: 채널0, 채널1');
+});
+
+test('오늘의 한 편은 한국 날짜와 데이터가 같으면 같고, 장르는 날마다 바뀐다', () => {
+  const g = (slug: string, open = true) => ({
+    slug, aiTotal: 6, closed: { 10: null, 20: open ? null : '영상이 적어요', 30: null, 40: null } as Record<Time, string | null>,
+    videos: { 10: [], 20: open ? [...make(`${slug}A`, 30), ...make(`${slug}B`, 30)] : [], 30: [], 40: [] } as Record<Time, Video[]>,
+    channels: ['A', 'B'].map((x) => ({ id: slug + x, name: x, ai: 3 })),
+  });
+  const list = [g('a'), g('b'), g('c', false)];
+  const at = (iso: string) => pickToday(list, Date.parse(iso))!;
+  const day = at('2026-12-22T15:00:00Z'); // 한국 23일 0시
+  assert.deepEqual(at('2026-12-23T14:59:59Z'), day);
+  assert.notEqual(at('2026-12-22T14:59:59Z').genre.slug, day.genre.slug);
+  assert.equal(day.channel.id, day.video.channel);
+  const days = Array.from({ length: 60 }, (_, i) => pickToday(list, Date.parse('2026-12-23T00:00:00Z') + i * DAY)!);
+  assert.deepEqual([...new Set(days.map((d) => d.genre.slug))].sort(), ['a', 'b']);
+  assert.ok(new Set(days.map((d) => d.video.id)).size > 30);
+  assert.equal(pickToday([g('a', false)], 0), null);
+});
+
+test('목록 날짜는 한국 날짜로 적는다', () => {
+  assert.equal(dateText(Date.parse('2026-12-31T15:00:00Z')), '1월 1일');
+  assert.equal(listText(Date.parse('2026-12-23T14:59:00Z')), '영상 목록은 12월 23일에 받았어요.');
+  assert.equal(staleText(Date.parse('2026-12-20T00:00:00Z')), '새 목록을 받지 못해서 12월 20일 목록으로 골라드려요.');
+});
+
 test('답 편수에 따라 제목과 문장이 바뀐다', () => {
-  const title = (answers: number, timed: number) => findTitle({ answers, timed }).join(' ');
-  assert.equal(title(42, 0), 'AI는 뭘 볼지만 말하고, 몇 분인지는 안 알려줘요');
-  for (const n of [1, 5, 20]) assert.equal(title(42, n), 'AI는 뭘 볼지는 말해도, 몇 분인지는 잘 안 알려줘요');
-  for (const n of [21, 42]) assert.equal(title(42, n), '이번 주 AI 답, 영상 길이를 얼마나 적었을까요?');
+  assert.equal(lengthTitle({ answers: 42, timed: 0 }), '몇 분인지는 안 알려줘요');
+  for (const timed of [1, 5, 20]) assert.equal(lengthTitle({ answers: 42, timed }), '몇 분인지도 잘 안 알려줘요');
+  for (const timed of [21, 42]) assert.equal(lengthTitle({ answers: 42, timed }), '영상 길이를 적은 답도 세어봤어요');
   assert.deepEqual(sum([{ answers: 6, timed: 2 }, { answers: 8, timed: 0 }]), { answers: 14, timed: 2 });
   assert.equal(totalText({ answers: 14, timed: 2 }), '답 14편 중 영상 길이를 "몇 분"이라고 적은 답은 2편');
-  assert.equal(rowText({ answers: 8, timed: 0 }), '답 8편 중 길이를 적은 답은 0편이에요');
   assert.match(sourceText({ answers: 6, timed: 0 }), /적혀 있지 않아서/);
   assert.match(sourceText({ answers: 6, timed: 2 }), /6편 중 길이를 적은 건 2편이라/);
   assert.match(sourceText({ answers: 6, timed: 6 }), /6편이 모두/);

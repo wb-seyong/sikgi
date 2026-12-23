@@ -1,10 +1,10 @@
 ---
-// 답 1편이 밥알 1개. 옆에 같은 숫자를 글로도 적으므로 화면 읽기에서는 뺀다
-import type { Counted } from '../lib/answers.ts';
-const { answers, timed } = Astro.props as Counted;
+// 밥알 total개 중 앞의 on개를 빨갛게 그린다. label이 없으면 화면 읽기에서 뺀다
+interface Props { total: number; on: number; label?: string }
+const { total, on, label } = Astro.props;
 ---
-<span class="grains" aria-hidden="true">
-  {Array.from({ length: answers }, (_, i) => (
-    <svg class:list={['grain', { on: i < timed }]} width="19" height="16" viewBox="0 0 19 16"><ellipse cx="9.5" cy="8" rx="8.2" ry="4.4" transform="rotate(-32 9.5 8)" /></svg>
+<span class="grains" {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': 'true' })}>
+  {Array.from({ length: total }, (_, i) => (
+    <svg class:list={['grain', { on: i < on }]} width="19" height="16" viewBox="0 0 19 16"><ellipse cx="9.5" cy="8" rx="8.2" ry="4.4" transform="rotate(-32 9.5 8)" /></svg>
   ))}
 </span>

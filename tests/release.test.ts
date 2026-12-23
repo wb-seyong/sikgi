@@ -4,33 +4,39 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { activate, expire, inspect, lock, prepare, textOf } from '../scripts/release.ts';
-import { rowText, totalText } from '../src/lib/answers.ts';
+import { agreeCount, agreeNames, totalText } from '../src/lib/answers.ts';
 import { DAY } from '../src/lib/rules.ts';
 import { CHOOSING, EXPIRED, TEXT } from '../src/lib/text.ts';
 
 const KEYS = ['test-key-genrank', 'test-key-youtube'];
-const GENRES = [{ slug: 'a', questionSlug: 'q-a' }, { slug: 'b', questionSlug: 'q-b' }];
-const GENRANK = { genres: { a: { total: 3, channels: {}, answers: 3, timed: 1 }, b: { total: 2, channels: {}, answers: 2, timed: 0 } } };
+const GENRES = [{ slug: 'a', title: '가 유튜브 채널', questionSlug: 'q-a' }, { slug: 'b', title: '나 유튜브 채널', questionSlug: 'q-b' }];
+const GENRANK = { genres: {
+  a: { total: 3, channels: {}, answers: 3, timed: 1, agree: { total: 3, places: 4, all: ['하나'] } },
+  b: { total: 2, channels: {}, answers: 2, timed: 0, agree: { total: 2, places: 3, all: [] } },
+} };
+const TITLE = '이 영상은 고장, 실패 "그리고" 오류'; // 영상 제목에는 어떤 말이든 들어갈 수 있다
+const VIDEOS = Array.from({ length: 20 }, (_, i) => ({ id: `video-id-${String(i).padStart(2, '0')}`, title: TITLE, channel: `c${i % 5}`, sec: 767 }));
+const TODAY = `<section id="today"><h3 data-today-title>${TITLE.replaceAll('"', '&quot;')}</h3><p>채널, 12분 47초</p><a href="/sikgi/?time=20&#38;mood=a&#38;v=video-id-07">x</a></section>`;
 const look = (dir: string, genres: typeof GENRES, keys: string[], purged = false) => inspect(dir, genres, keys, GENRANK, purged);
 const grains = (n: number, on: number) => Array.from({ length: n }, (_, i) => `<svg class="grain${i < on ? ' on' : ''}"></svg>`).join('');
 const temp = () => mkdtempSync(join(tmpdir(), 'sikgi-'));
 
 function site(dir: string, { open = true, collectedAt = new Date().toISOString() } = {}) {
   for (const d of ['genre/a', 'genre/b', 'videos']) mkdirSync(join(dir, d), { recursive: true });
-  const data = { genres: GENRES.map((g) => ({ ...g, closed: { 20: open ? null : '영상이 적어요' } })) };
-  writeFileSync(join(dir, 'index.html'), `<h1>x</h1><p>${totalText({ answers: 5, timed: 1 })}</p>${GENRES.map((g) => {
-    const c = GENRANK.genres[g.slug as 'a' | 'b'];
-    return `<li>${grains(c.answers, c.timed)}<p>${rowText(c)}</p><a href="https://www.genrank.com/ko-kr/q/${g.questionSlug}">x</a></li>`;
+  const data = { collectedAt, genres: GENRES.map((g) => ({ ...g, closed: { 20: open ? null : '영상이 적어요' } })) };
+  writeFileSync(join(dir, 'index.html'), `<h1>x</h1>${open ? TODAY : ''}<h2>AI 2곳이 모두 꼽은 <br>나 채널은 0곳이에요</h2><p>${totalText({ answers: 5, timed: 1 })}</p>${GENRES.map((g) => {
+    const { agree } = GENRANK.genres[g.slug as 'a' | 'b'];
+    return `<li>${grains(agree.places, agree.all.length)}<b>${agreeCount(agree)}</b><p>${agreeNames(agree)}</p><a href="https://www.genrank.com/ko-kr/q/${g.questionSlug}">x</a></li>`;
   }).join('')}<script type="application/json" id="data">${JSON.stringify(data)}</script>`);
   for (const p of ['404.html', 'genre/a/index.html', 'genre/b/index.html']) writeFileSync(join(dir, p), '<h1>x</h1>');
-  for (const g of GENRES) writeFileSync(join(dir, `videos/${g.slug}-20.json`), '[{"id":"x"}]');
+  for (const g of GENRES) writeFileSync(join(dir, `videos/${g.slug}-20.json`), open ? JSON.stringify(VIDEOS) : '[]');
   writeFileSync(join(dir, 'version.json'), JSON.stringify({ collectedAt }));
   return dir;
 }
 
 test('검사: 정상이면 통과하고 빠진 것이 있으면 막는다', () => {
   assert.deepEqual(look(site(temp()), GENRES, KEYS), []);
-  assert.match(look(site(temp()), [...GENRES, { slug: 'c', questionSlug: 'q-c' }], KEYS).join(), /genre\/c/);
+  assert.match(look(site(temp()), [...GENRES, { slug: 'c', title: '다', questionSlug: 'q-c' }], KEYS).join(), /genre\/c/);
   assert.match(look(temp(), GENRES, KEYS).join(), /index\.html/);
   const closed = site(temp(), { open: false });
   assert.match(look(closed, GENRES, KEYS).join(), /고를 수 있는 칸/);
@@ -53,11 +59,19 @@ test('검사: 정상인데 고장으로 읽힐 말이 있거나 GenRank 질문 �
   assert.match(look(change('index.html', 'q/q-b', 'q/'), GENRES, KEYS).join(), /b의 GenRank 질문 링크/);
   // 스크립트 안의 주소는 링크로 치지 않는다
   assert.match(look(change('index.html', '<a href="https://www.genrank.com/ko-kr/q/q-a">x</a>', '<script>x=\'href="https://www.genrank.com/ko-kr/q/q-a"\'</script>'), GENRES, KEYS).join(), /a의 GenRank 질문 링크/);
-  // 길이를 적은 답의 편수는 글과 밥알이 모두 데이터와 같아야 한다
+  // 화면의 숫자와 밥알 수는 데이터와 같아야 한다
   assert.match(look(change('index.html', '답 5편', '답 6편'), GENRES, KEYS).join(), /합계가 없어요/);
-  assert.match(look(change('index.html', '3편 중 1편', '3편 중 2편'), GENRES, KEYS).join(), /a의 답 편수/);
-  assert.match(look(change('index.html', `<li>${grains(2, 0)}`, `<li>${grains(1, 0)}`), GENRES, KEYS).join(), /b의 답 편수/);
-  assert.match(inspect(site(temp()), GENRES, KEYS, null).join(), /답 편수가 없어요/);
+  assert.match(look(change('index.html', '나 채널은 0곳', '나 채널은 1곳'), GENRES, KEYS).join(), /제목이 없거나/);
+  assert.match(look(change('index.html', '4곳 중 1곳', '4곳 중 2곳'), GENRES, KEYS).join(), /a의 나온 곳 수/);
+  assert.match(look(change('index.html', '채널: 하나', '채널: 둘'), GENRES, KEYS).join(), /a의 나온 곳 수/);
+  assert.match(look(change('index.html', `<li>${grains(3, 0)}`, `<li>${grains(2, 0)}`), GENRES, KEYS).join(), /b의 나온 곳 수/);
+  assert.match(look(change('index.html', `<li>${grains(3, 0)}`, `<li>${grains(3, 1)}`), GENRES, KEYS).join(), /b의 나온 곳 수/);
+  assert.match(inspect(site(temp()), GENRES, KEYS, null).join(), /나온 곳 수가 없어요/);
+  // 오늘의 한 편은 고를 영상이 있으면 있어야 하고, 목록에 있는 영상이어야 한다
+  assert.match(look(change('index.html', TODAY, ''), GENRES, KEYS).join(), /오늘의 한 편이 없어요/);
+  assert.match(look(change('index.html', 'v=video-id-07', 'v=video-id-99'), GENRES, KEYS).join(), /영상 목록에 없어요/);
+  assert.match(look(change('index.html', '12분 47초', '12분 48초'), GENRES, KEYS).join(), /제목이나 길이가/);
+  assert.match(look(site(temp()), GENRES, KEYS, true).join(), /오늘의 한 편이 남아/);
   // 데이터가 정말 없으면 안내 화면을 공개한다
   assert.deepEqual(look(change('index.html', '</h1>', `</h1><p>${EXPIRED}</p>`, { open: false }), GENRES, KEYS, true), []);
 });
@@ -92,7 +106,9 @@ test('보관: 기한이 되면 이전 버전은 지우고 공개 중인 버전�
   assert.deepEqual(expire(root, now), ['old']);
   assert.deepEqual(expire(root, now + DAY), ['new']);
   assert.equal(readFileSync(join(root, 'current/videos/a-20.json'), 'utf8'), '[]');
-  assert.ok(existsSync(join(root, 'current/index.html')));
+  // 첫 화면은 남기되 영상 제목을 지우고, 브라우저가 만료로 알게 한다
+  const page = readFileSync(join(root, 'current/index.html'), 'utf8');
+  assert.ok(page.includes('<h2>') && !page.includes(TITLE.slice(0, 8)) && page.includes('"collectedAt":null'));
   assert.deepEqual(expire(root, now + 2 * DAY), []);
 });
 

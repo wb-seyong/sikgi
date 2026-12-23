@@ -2,15 +2,15 @@
 export interface Results {
   question: { text: string; status: string };
   week_start: string;
-  /** lengths는 답에 적힌 영상 길이 표기. 답이 없으면 null */
-  responses: { model_id: string; week_start: string; status: string; lengths: string[] | null }[];
+  /** lengths는 답에 적힌 영상 길이 표기, names는 답에 나온 이름. 답이 없으면 둘 다 null */
+  responses: { model_id: string; week_start: string; status: string; lengths: string[] | null; names: string[] | null }[];
   cells_4w: { cells: { entity_id: string; model_id: string; mentions: number }[] };
   entities: { id: string; name: string }[];
 }
 
 /** API가 보내는 모양 */
 export type ApiResults = Omit<Results, 'responses'> & {
-  responses: { model_id: string; week_start: string; status: string; response_text?: string | null }[];
+  responses: { model_id: string; week_start: string; status: string; response_text?: string | null; entities?: { name: string }[] | null }[];
 };
 
 // "10분", "10~20분", "1 ~ 3분짜리", "12분 51초", "1시간 30분"을 찾는다
@@ -27,20 +27,46 @@ export const lengthsIn = (text: string): string[] => [...new Set(text.replaceAll
 export const keep = (r: ApiResults): Results => ({
   question: { text: r.question.text, status: r.question.status },
   week_start: r.week_start,
-  responses: r.responses.map(({ model_id, week_start, status, response_text }) => ({
-    model_id, week_start, status, lengths: status !== 'failed' && response_text?.trim() ? lengthsIn(response_text) : null,
-  })),
+  responses: r.responses.map(({ model_id, week_start, status, response_text, entities }) => {
+    const text = status !== 'failed' && response_text?.trim();
+    return {
+      model_id, week_start, status,
+      lengths: text ? lengthsIn(text) : null,
+      names: text ? [...new Set((entities ?? []).map((e) => e.name))] : null,
+    };
+  }),
   cells_4w: { cells: r.cells_4w.cells.map(({ entity_id, model_id, mentions }) => ({ entity_id, model_id, mentions })) },
   entities: r.entities.map(({ id, name }) => ({ id, name })),
 });
 
-/** 길이를 세기 전에 저장한 데이터인지 */
-export const hasLengths = (r: Results) => r.responses.every((x) => x.lengths !== undefined);
+/** 지금 형식으로 저장한 데이터인지. 길이나 이름을 저장하기 전의 것이면 다시 받아야 한다 */
+export const isCurrent = (r: Results) => r.responses.every((x) => x.lengths !== undefined && x.names !== undefined);
 
 /** 가장 최근 주의 답이 몇 편이고, 그중 길이를 적은 답이 몇 편인지 */
 export function countLengths(r: Results) {
   const answers = r.responses.filter((x) => x.week_start === r.week_start && x.lengths);
   return { answers: answers.length, timed: answers.filter((x) => x.lengths!.length).length };
+}
+
+/**
+ * 가장 최근 주의 답에 나온 곳이 몇 곳이고, 답한 AI가 모두 꼽은 채널이 무엇인지. 분모(total)는 그 주에 답한 AI 수다.
+ * 채널 표에 있는 이름은 유튜브 채널 ID로 묶고, 표에 없는 이름은 그대로 하나로 센다.
+ */
+export function countAgree(r: Results, channels: { id: string; name: string; genrankNames: string[] }[]) {
+  const answers = r.responses.filter((x) => x.week_start === r.week_start && x.names);
+  const channelOf = new Map(channels.flatMap((c) => c.genrankNames.map((n) => [n, c] as const)));
+  const places = new Map<string, { name: string; ai: Set<string> }>();
+  for (const x of answers) {
+    for (const name of x.names!) {
+      const c = channelOf.get(name);
+      const key = c?.id ?? name;
+      if (!places.has(key)) places.set(key, { name: c?.name ?? name, ai: new Set() });
+      places.get(key)!.ai.add(x.model_id);
+    }
+  }
+  const total = new Set(answers.map((x) => x.model_id)).size;
+  const all = [...places.values()].filter((p) => p.ai.size === total).map((p) => p.name).sort((a, b) => a.localeCompare(b, 'ko'));
+  return { total, places: places.size, all };
 }
 
 /**

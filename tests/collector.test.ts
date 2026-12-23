@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { isInactive, isReplay, seconds, whyOut, type YtVideo } from '../collector/filter.ts';
-import { countAi, countLengths, hasLengths, keep, lengthsIn, type ApiResults, type Results } from '../collector/genrank.ts';
+import { countAgree, countAi, countLengths, isCurrent, keep, lengthsIn, type ApiResults, type Results } from '../collector/genrank.ts';
 import { getJson, retryAfter } from '../collector/http.ts';
 import { recoverDir, replaceDir } from '../collector/store.ts';
 import { closedReason, slotOf } from '../src/lib/rules.ts';
@@ -66,10 +66,10 @@ test('최근 주에 측정된 AI만 세고 같은 채널은 묶는다', () => {
   const r: Results = {
     question: { text: 'q', status: 'active' }, week_start: '2026-12-20',
     responses: [
-      { model_id: 'a', week_start: '2026-12-20', status: 'ok', lengths: null },
-      { model_id: 'b', week_start: '2026-12-20', status: 'empty', lengths: null },
-      { model_id: 'c', week_start: '2026-12-20', status: 'failed', lengths: null },
-      { model_id: 'old', week_start: '2026-12-13', status: 'ok', lengths: null },
+      { model_id: 'a', week_start: '2026-12-20', status: 'ok', lengths: null, names: null },
+      { model_id: 'b', week_start: '2026-12-20', status: 'empty', lengths: null, names: null },
+      { model_id: 'c', week_start: '2026-12-20', status: 'failed', lengths: null, names: null },
+      { model_id: 'old', week_start: '2026-12-13', status: 'ok', lengths: null, names: null },
     ],
     entities: [{ id: '1', name: '쯔양' }, { id: '2', name: '쯔양 (유튜브 채널)' }, { id: '3', name: '모름' }],
     cells_4w: { cells: [
@@ -102,8 +102,26 @@ test('최근 주의 정상 답만 세고 답변 원문은 남기지 않는다', 
   } as ApiResults);
   assert.deepEqual(countLengths(r), { answers: 3, timed: 2 });
   assert.ok(!JSON.stringify(r).includes('지어낸'));
-  assert.ok(hasLengths(r));
-  assert.ok(!hasLengths({ ...r, responses: [{ model_id: 'a', week_start: '2026-12-20', status: 'ok' }] } as unknown as Results));
+  assert.ok(isCurrent(r));
+  // 길이나 이름을 저장하기 전의 데이터는 다시 받아야 한다
+  for (const old of [{}, { lengths: [] }, { names: [] }]) {
+    assert.ok(!isCurrent({ ...r, responses: [{ model_id: 'a', week_start: '2026-12-20', status: 'ok', ...old }] } as unknown as Results));
+  }
+});
+
+test('최근 주에 답한 AI가 모두 꼽은 채널을 세고, 같은 채널의 다른 이름은 묶는다', () => {
+  const at = (model_id: string, names: string[], over = {}) =>
+    ({ model_id, week_start: '2026-12-20', status: 'ok', response_text: '지어낸 답', entities: names.map((name) => ({ name, id: 'x', role: 'answer' })), ...over });
+  const count = (responses: unknown[]) => countAgree(keep({
+    question: { text: 'q', status: 'active' }, week_start: '2026-12-20', entities: [], cells_4w: { cells: [] }, responses,
+  } as unknown as ApiResults), [{ id: 'UC1', name: '하나', genrankNames: ['하나', '하나 (유튜브 채널)'] }, { id: 'UC2', name: '둘', genrankNames: ['둘'] }]);
+  const base = [at('a', ['하나', '하나 (유튜브 채널)', '모름', '둘']), at('b', ['하나 (유튜브 채널)', '모름', '모름 (작가)'])];
+  assert.deepEqual(count(base), { total: 2, places: 4, all: ['모름', '하나'] });
+  // 실패한 답, 빈 답, 지난주 답은 세지 않고 분모에도 넣지 않는다
+  assert.deepEqual(count([...base, at('c', ['셋'], { status: 'failed' }), at('d', [], { response_text: '' }), at('e', ['넷'], { week_start: '2026-12-13' })]),
+    { total: 2, places: 4, all: ['모름', '하나'] });
+  // 답은 했지만 이름을 하나도 대지 않은 AI는 분모에 들어간다
+  assert.deepEqual(count([...base, at('c', [], { entities: null })]), { total: 3, places: 4, all: [] });
 });
 
 test('영상 20개, 채널 5개부터 고를 수 있다', () => {

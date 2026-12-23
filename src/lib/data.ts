@@ -2,6 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { DAY, KEEP_DAYS, SLOTS, closedReason, type Time, type Video } from './rules.ts';
 import { sourceText } from './answers.ts';
+import { pickToday } from './today.ts';
 import type { Channel, Genrank, Genre, VideoFile } from './types.ts';
 
 const read = <T>(path: string): T | null => (existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as T) : null);
@@ -17,7 +18,7 @@ let collected: string | null = null;
 
 export const genres = read<Genre[]>('genres.json')!.map((g) => {
   const ai = genrank.genres[g.slug];
-  if (!ai?.answers) throw new Error(`data/genrank.json에 ${g.slug}의 답 수가 없어요. npm run collect -- --cached-youtube를 실행하세요`);
+  if (!ai?.answers || !ai.agree) throw new Error(`data/genrank.json에 ${g.slug}의 답 수나 나온 곳 수가 없어요. npm run collect -- --cached-youtube를 실행하세요`);
   const videos = {} as Record<Time, Video[]>;
   for (const { time } of SLOTS) {
     const file = read<VideoFile>(`data/videos/${g.slug}-${time}.json`);
@@ -40,11 +41,15 @@ export const genres = read<Genre[]>('genres.json')!.map((g) => {
     .filter((c) => c.times.length)
     .sort((a, b) => b.ai - a.ai);
   const genrankUrl = `https://www.genrank.com/ko-kr/q/${g.questionSlug}`;
-  return { ...g, genrankUrl, aiTotal: ai.total, answers: ai.answers, timed: ai.timed, videos, closed, channels, times: SLOTS.filter((s) => !closed[s.time]).map((s) => s.time) };
+  return { ...g, genrankUrl, aiTotal: ai.total, answers: ai.answers, timed: ai.timed, agree: ai.agree, videos, closed, channels, times: SLOTS.filter((s) => !closed[s.time]).map((s) => s.time) };
 });
 
 /** 유튜브 데이터를 받은 때. 쓸 수 있는 데이터가 없으면 null */
 export const collectedAt: string | null = collected;
+
+export const builtAt = Date.now();
+/** 오늘의 한 편. 고를 영상이 없으면 null */
+export const today = pickToday(genres, builtAt);
 
 /** 고르기 버튼에 쓸 시간. 20분이 되면 20분, 아니면 되는 것 중 첫째 */
 export const bestTime = (times: Time[]): Time | undefined => (times.includes(20) ? 20 : times[0]);

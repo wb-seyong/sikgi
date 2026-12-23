@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { DAY, PURGE_DAYS, SLOTS, slotOf } from '../src/lib/rules.ts';
 import type { Channel, Genrank, Genre, VideoFile } from '../src/lib/types.ts';
 import { isInactive, seconds, whyOut, type YtVideo } from './filter.ts';
-import { countAi, countLengths, hasLengths, keep, type ApiResults, type Results } from './genrank.ts';
+import { countAgree, countAi, countLengths, isCurrent, keep, type ApiResults, type Results } from './genrank.ts';
 import { getJson, HttpError } from './http.ts';
 import { readJson, recoverDir, replaceDir, writeJson } from './store.ts';
 
@@ -20,7 +20,8 @@ const RAW_GENRANK = root('data/raw/genrank.json');
 const RAW_YOUTUBE = root('data/raw/youtube.json');
 
 const genres = readJson<Genre[]>(root('genres.json'))!;
-const channels = readJson<Channel[]>(root('channels.json'))!.filter((c) => !c.excluded);
+const known = readJson<Channel[]>(root('channels.json'))!;
+const channels = known.filter((c) => !c.excluded);
 const inGenre = (slug: string) => channels.filter((c) => c.genre === slug);
 
 function key(name: string): string {
@@ -36,7 +37,7 @@ async function fetchGenrank(have: RawGenrank | null): Promise<RawGenrank> {
   const { runs } = await get<{ runs: { week_start: string; status: string }[] }>('/runs?language=ko');
   const week = runs.filter((r) => r.status === 'completed').map((r) => r.week_start).sort().at(-1);
   if (!week) throw new Error('GenRank: 완료된 주가 없어요');
-  if (have && have.week >= week && genres.every((g) => have.results[g.slug] && hasLengths(have.results[g.slug]))) {
+  if (have && have.week >= week && genres.every((g) => have.results[g.slug] && isCurrent(have.results[g.slug]))) {
     console.log(`GenRank: 새로 완료된 주가 없어요 (${have.week})`);
     return have;
   }
@@ -59,12 +60,16 @@ function buildGenrank(raw: RawGenrank): Genrank {
       console.warn(`확인 필요: ${g.slug} 질문이 바뀌었어요 → ${r.question.text} (${r.question.status})`);
     const counted = countAi(r, inGenre(g.slug));
     if (!counted.total || !Object.keys(counted.channels).length) throw new Error(`GenRank: ${g.slug}에 셀 수 있는 답이 없어요`);
-    if (!hasLengths(r)) throw new Error('GenRank: 저장된 응답에 길이 표기가 없어요. --cached 없이 다시 받아야 해요');
+    if (!isCurrent(r)) throw new Error('GenRank: 저장된 응답이 예전 형식이에요. --cached 없이 다시 받아야 해요');
     const lengths = countLengths(r);
     if (!lengths.answers) throw new Error(`GenRank: ${g.slug}에 최근 주의 답이 없어요`);
-    out.genres[g.slug] = { ...counted, ...lengths };
+    // 고르지 않는 채널도 같은 채널의 다른 이름은 묶어야 해서, 표 전체를 쓴다
+    const agree = countAgree(r, known);
+    if (agree.total < 2 || !agree.places) throw new Error(`GenRank: ${g.slug}은 최근 주에 답한 AI가 ${agree.total}곳뿐이라 비교할 수 없어요`);
+    out.genres[g.slug] = { ...counted, ...lengths, agree };
   }
   console.log('길이를 적은 답:', genres.map((g) => `${g.name} ${out.genres[g.slug].timed}/${out.genres[g.slug].answers}`).join(', '));
+  console.log('나온 곳/모두 꼽은 채널:', genres.map((g) => { const a = out.genres[g.slug].agree; return `${g.name} ${a.places}/${a.all.length}`; }).join(', '));
   return out;
 }
 

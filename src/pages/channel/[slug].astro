@@ -38,8 +38,8 @@ const others = g.channels.filter((o) => o.slug !== c.slug);
       <h2>추천 근거</h2>
       <p class="proof"><b>AI {c.ai}곳 추천</b><Dots ai={c.ai} total={g.aiTotal} /></p>
       <p class="sub">"{g.question}"라고 물었을 때 최근 4주 동안 나온 답이에요. {weekLabel} 측정, 품질 순위는 아니에요.</p>
-      <p><a href={g.genrankUrl}>출처: GenRank.com</a></p>
-      <p><a href={`https://www.youtube.com/channel/${c.id}`}>유튜브에서 {c.name} 채널 보기</a></p>
+      <p class="links"><a href={g.genrankUrl}>출처: GenRank.com</a></p>
+      <p class="links"><a href={`https://www.youtube.com/channel/${c.id}`}>유튜브에서 {c.name} 채널 보기</a></p>
       <h2>다른 {g.title}</h2>
       <p class="links">{others.map((o) => <a href={link(`channel/${o.slug}/`)}>{o.name}</a>)}</p>
       <p class="links"><a href={link(`genre/${g.slug}/`)}>{g.title} 모두 보기</a></p>

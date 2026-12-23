@@ -2,6 +2,15 @@
 export const EXPIRED = '영상 목록을 한동안 새로 받지 못해서 지금은 골라드릴 수 없어요. 나중에 다시 와주세요.';
 export const CHOOSING = '고르는 중이에요';
 
+/** 한국 날짜로 "12월 23일" */
+export function dateText(at: number): string {
+  const d = new Date(at + 9 * 3_600_000);
+  return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일`;
+}
+export const listText = (at: number) => `영상 목록은 ${dateText(at)}에 받았어요.`;
+/** 받은 지 48시간이 넘었을 때. 첫 HTML에는 넣지 않고 브라우저가 바꾼다 */
+export const staleText = (at: number) => `새 목록을 받지 못해서 ${dateText(at)} 목록으로 골라드려요.`;
+
 /** data-text 자리에 넣을 문구 */
 export const TEXT: Record<string, string> = {
   done: '다 보여드렸어요',
