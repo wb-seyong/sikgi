@@ -1,6 +1,7 @@
 import type { ClientData } from '../lib/data.ts';
 import { endsText, lengthText, pickVideo, shuffle } from '../lib/pick.ts';
 import { DAY, KEEP_DAYS, SLOTS, type Time, type Video } from '../lib/rules.ts';
+import { Saved, readLast, readLater, type Later } from '../lib/saved.ts';
 import { Seen } from '../lib/seen.ts';
 import { CHOOSING, EXPIRED, TEXT } from '../lib/text.ts';
 import { Player } from './player.ts';
@@ -18,6 +19,8 @@ const $ = <T extends HTMLElement = HTMLElement>(sel: string) => app.querySelecto
 const $$ = <T extends HTMLElement = HTMLElement>(sel: string) => [...app.querySelectorAll<T>(sel)];
 
 const seen = new Seen();
+const later = new Saved('sikgi:later', readLater);
+const last = new Saved('sikgi:last', readLast);
 const lists = new Map<string, Video[]>();
 const expired = !data.collectedAt || Date.now() - Date.parse(data.collectedAt) >= KEEP_DAYS * DAY;
 const pageTitle = document.title;
@@ -28,7 +31,7 @@ let turn = 0; // 화면이 바뀔 때마다 올려, 늦게 온 응답이 새 화
 let fails = 0;
 let failTimer = 0;
 
-const player = new Player($('[data-player]'), { error: onPlayerError, play: () => { fails = 0; say(''); } });
+const player = new Player($('[data-player]'), { error: onPlayerError, play: onPlay });
 
 const genreOf = (slug: string) => data.genres.find((g) => g.slug === slug);
 const slotOf = (t: Time) => SLOTS.find((s) => s.time === t)!;
@@ -49,6 +52,30 @@ function say(text: string, retry = false) {
 /** 첫 HTML에서 비워 둔 문구를 보여주기 직전에 채운다 */
 function fill(root: HTMLElement) {
   for (const el of root.querySelectorAll<HTMLElement>('[data-text]')) el.textContent = TEXT[el.dataset.text!];
+}
+
+/** 담아둔 영상과 지난번처럼. 처음 온 사람에게는 아무것도 보이지 않는다 */
+function drawBack() {
+  const saved = expired ? null : later.get();
+  const before = last.get();
+  const again = before && isOpen(before.time, before.mood) ? before : null;
+  const box = $('[data-back]');
+  box.hidden = !saved && !again;
+  $('#pick').classList.toggle('returning', !box.hidden);
+  $('[data-act="open-later"]').hidden = !saved;
+  $('[data-act="open-last"]').hidden = !again;
+  if (box.hidden) return;
+  fill(box);
+  $('[data-later-length]').textContent = saved ? `${lengthText(saved.sec)} 보기` : '';
+  $('[data-last-name]').textContent = again ? `${slotOf(again.time).short}, ${moodName(again.mood)}` : '';
+}
+
+function drawLater(note = '') {
+  const id = view.screen === 'result' ? view.video?.id : undefined;
+  const b = $<HTMLButtonElement>('[data-act="later"]');
+  b.disabled = !id;
+  b.textContent = id && later.get()?.id === id ? '담아둠' : '이따 볼래요';
+  $('[data-later-note]').textContent = note;
 }
 
 function drawControls() {
@@ -79,6 +106,7 @@ function drawControls() {
 
 function drawVideo(v: Choice) {
   $('[data-share-note]').textContent = '';
+  drawLater();
   const { video, genre } = v;
   $('[data-wait]').hidden = false;
   $('[data-wait]').textContent = CHOOSING;
@@ -97,7 +125,7 @@ function drawVideo(v: Choice) {
   $<HTMLAnchorElement>('[data-open]').href = `https://www.youtube.com/watch?v=${video.id}`;
   $('[data-ai]').textContent = `AI ${g.aiTotal}곳 중 ${c.ai}곳이 추천한 채널이에요`;
   $('[data-question]').textContent =
-    `"${g.question}"라고 물었을 때 최근 4주 동안 나온 답이에요. ${data.weekLabel} 측정, 품질 순위는 아니에요.`;
+    `"${g.question}"라고 물었을 때 최근 4주 동안 나온 답이에요. ${data.weekLabel} 측정, 품질 순위는 아니에요. ${g.lengths}`;
   $<HTMLAnchorElement>('[data-genrank]').href = g.genrankUrl;
 }
 
@@ -107,6 +135,7 @@ const otherTime = (v: Choice): Time | undefined => {
 };
 
 function draw(next: View, focus = true) {
+  if (swapBox.open) swapBox.close(); // 뒤에서 영상이 바뀌면 물어본 내용이 맞지 않는다
   const changed = view.screen !== next.screen;
   view = next;
   clearTimeout(failTimer);
@@ -116,6 +145,7 @@ function draw(next: View, focus = true) {
   document.body.dataset.screen = next.screen;
   drawControls();
   if (next.screen !== 'result') player.close();
+  if (next.screen === 'pick') drawBack();
   document.title = pageTitle;
   if (next.screen === 'result') {
     const where = next.channel ? data.channels[next.channel].name : moodName(next.mood);
@@ -174,7 +204,12 @@ async function choose(c: Condition, how: 'push' | 'replace') {
       const list = channel ? all.filter((v) => v.channel === channel) : all;
       const video = (want && list.find((v) => v.id === want)) || pickVideo(list, seen.all, (id) => data.channels[id].ai, genreOf(genre)!.aiTotal);
       if (!video) continue;
-      if (want && video.id !== want) say('보내준 영상이 지금 목록에 없어서, 같은 조건으로 다른 영상을 골랐어요.');
+      if (want && video.id !== want) {
+        const saved = later.get();
+        const mine = saved?.id === want && saved.time === t && saved.genre === genre;
+        if (mine) later.set(null);
+        say(`${mine ? '담아둔' : '보내준'} 영상이 지금 목록에 없어서, 같은 조건으로 다른 영상을 골랐어요.`);
+      }
       seen.add(video.id);
       const next: Choice = { ...now, want: undefined, genre, video };
       save(next, 'replace');
@@ -202,6 +237,15 @@ async function play(id: string, my: number) {
   }
 }
 
+/** first는 이 영상을 처음 틀었을 때만 참이다. 보던 중에 담은 것은 이어서 봐도 남긴다 */
+function onPlay(first: boolean) {
+  fails = 0;
+  say('');
+  if (!first || view.screen !== 'result' || !view.video || later.get()?.id !== view.video.id) return;
+  later.set(null);
+  drawLater();
+}
+
 function onPlayerError() {
   if (view.screen !== 'result') return;
   const now = view;
@@ -227,6 +271,50 @@ function restore(v: View | null, focus: boolean) {
     return void play(v.video.id, turn);
   }
   draw(v, focus);
+}
+
+// ── 이따 볼래요 ──────────────────────────
+
+let asked: Later | null = null; // 확인창에서 새로 담을지 묻고 있는 영상
+
+function keepLater(v: Later) {
+  const stored = later.set(v);
+  drawLater(stored ? '담아뒀어요. 다음에 오면 첫 화면에 있어요.' : '담아뒀어요. 이 브라우저는 저장이 막혀 있어서, 창을 닫으면 없어져요.');
+}
+
+function toggleLater() {
+  if (view.screen !== 'result' || !view.video || !view.genre) return;
+  const { video, genre, time: t, channel } = view;
+  const saved = later.get();
+  if (saved?.id === video.id) {
+    later.set(null);
+    return drawLater('담아둔 영상에서 뺐어요.');
+  }
+  const name = data.channels[video.channel].name;
+  const next: Later = { id: video.id, title: video.title, name, sec: video.sec, time: t, genre, channel, at: Date.now() };
+  if (!saved) return keepLater(next);
+  asked = next;
+  fill(swapBox);
+  for (const [which, v] of [['old', saved], ['new', next]] as const) {
+    $(`[data-${which}-title]`).textContent = v.title;
+    $(`[data-${which}-info]`).textContent = `${v.name}, ${lengthText(v.sec)}`;
+  }
+  swapBox.returnValue = '';
+  player.pause();
+  swapBox.showModal();
+}
+
+function openLater() {
+  const v = later.get();
+  if (!v) return drawBack(); // 화면을 켜 둔 사이 기한이 지났거나 다른 탭에서 뺐다
+  if (!isOpen(v.time, v.genre)) {
+    later.set(null);
+    drawBack();
+    $('[data-gone]').textContent = '담아둔 영상이 지금 목록에 없어요. 시간과 기분을 골라주세요.';
+    return;
+  }
+  const channel = v.channel && data.channels[v.channel] ? v.channel : undefined;
+  pickAgain({ time: v.time, mood: v.genre, channel, want: v.id, fromPick: true }, 'push');
 }
 
 /** 지금 영상을 여는 주소를 보낸다. "아무거나"로 골랐어도 실제 장르를 담는다 */
@@ -263,6 +351,12 @@ function pickAgain(c: Condition, how: 'push' | 'replace' = 'replace') {
   void choose(c, how);
 }
 
+/** 시간이나 기분을 직접 고른 것. 다음에 왔을 때 지난번처럼으로 보여준다 */
+function pickNew(c: Condition, how: 'push' | 'replace' = 'replace') {
+  last.set({ time: c.time, mood: c.mood });
+  pickAgain(c, how);
+}
+
 const actions: Record<string, () => void> = {
   next: () => { if (view.screen !== 'pick') pickAgain(view); },
   retry: () => {
@@ -280,9 +374,16 @@ const actions: Record<string, () => void> = {
   'other-time': () => {
     if (view.screen !== 'done') return;
     const t = otherTime(view);
-    if (t) pickAgain({ time: t, mood: view.mood, fromPick: view.fromPick });
+    if (t) pickNew({ time: t, mood: view.mood, fromPick: view.fromPick });
   },
   share: () => void share(),
+  later: toggleLater,
+  'open-later': openLater,
+  'open-last': () => {
+    const v = last.get();
+    if (v && isOpen(v.time, v.mood)) pickAgain({ ...v, fromPick: true }, 'push');
+    else drawBack();
+  },
   clear: () => { fill(confirmBox); confirmBox.returnValue = ''; confirmBox.showModal(); },
 };
 
@@ -293,19 +394,28 @@ confirmBox.addEventListener('close', () => {
   pickAgain(view);
 });
 
+const swapBox = $<HTMLDialogElement>('#confirm-swap');
+swapBox.addEventListener('click', (e) => { if (e.target === swapBox) swapBox.close(); }); // 창 밖을 눌렀다
+swapBox.addEventListener('close', () => {
+  const next = asked;
+  asked = null;
+  if (swapBox.returnValue === 'swap' && next) keepLater(next);
+  player.resume();
+});
+
 app.addEventListener('click', (e) => {
   const b = (e.target as Element).closest<HTMLButtonElement>('button');
   if (!b || b.disabled) return;
   if (b.dataset.act) return actions[b.dataset.act]();
   if (b.dataset.time) {
     const t = Number(b.dataset.time) as Time;
-    if (view.screen === 'result') return pickAgain({ time: t, mood: view.mood, fromPick: view.fromPick });
+    if (view.screen === 'result') return pickNew({ time: t, mood: view.mood, fromPick: view.fromPick });
     time = t;
     drawControls();
   }
   if (b.dataset.mood) {
-    if (view.screen === 'result') pickAgain({ time, mood: b.dataset.mood, fromPick: view.fromPick });
-    else pickAgain({ time, mood: b.dataset.mood, fromPick: true }, 'push');
+    if (view.screen === 'result') pickNew({ time, mood: b.dataset.mood, fromPick: view.fromPick });
+    else pickNew({ time, mood: b.dataset.mood, fromPick: true }, 'push');
   }
 });
 
@@ -318,7 +428,7 @@ const askedMood = query.get('mood') ?? '';
 const want = query.get('v') || undefined;
 if (askedTime && isOpen(askedTime, askedMood)) {
   const channel = Object.keys(data.channels).find((id) => data.channels[id].slug === query.get('channel'));
-  pickAgain({ time: askedTime, mood: askedMood, channel, want });
+  (want ? pickAgain : pickNew)({ time: askedTime, mood: askedMood, channel, want });
 } else {
   const saved = history.state as View | null;
   if (location.search) save({ screen: 'pick' }, 'replace');

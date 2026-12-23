@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { DAY, PURGE_DAYS, SLOTS, slotOf } from '../src/lib/rules.ts';
 import type { Channel, Genrank, Genre, VideoFile } from '../src/lib/types.ts';
 import { isInactive, seconds, whyOut, type YtVideo } from './filter.ts';
-import { countAi, type Results } from './genrank.ts';
+import { countAi, countLengths, hasLengths, keep, type ApiResults, type Results } from './genrank.ts';
 import { getJson, HttpError } from './http.ts';
 import { readJson, recoverDir, replaceDir, writeJson } from './store.ts';
 
@@ -36,21 +36,15 @@ async function fetchGenrank(have: RawGenrank | null): Promise<RawGenrank> {
   const { runs } = await get<{ runs: { week_start: string; status: string }[] }>('/runs?language=ko');
   const week = runs.filter((r) => r.status === 'completed').map((r) => r.week_start).sort().at(-1);
   if (!week) throw new Error('GenRank: 완료된 주가 없어요');
-  if (have && have.week >= week && genres.every((g) => have.results[g.slug])) {
+  if (have && have.week >= week && genres.every((g) => have.results[g.slug] && hasLengths(have.results[g.slug]))) {
     console.log(`GenRank: 새로 완료된 주가 없어요 (${have.week})`);
     return have;
   }
   const results: RawGenrank['results'] = {};
   for (const g of genres) {
-    const r: Results = await get<Results>(`/questions/${g.questionSlug}/results?language=ko&week=${week}`);
+    const r: ApiResults = await get<ApiResults>(`/questions/${g.questionSlug}/results?language=ko&week=${week}`);
     if (r.week_start !== week) throw new Error(`GenRank: ${g.slug}의 주가 달라요 (${r.week_start})`);
-    results[g.slug] = {
-      question: { text: r.question.text, status: r.question.status },
-      week_start: r.week_start,
-      responses: r.responses.map(({ model_id, week_start, status }) => ({ model_id, week_start, status })),
-      cells_4w: { cells: r.cells_4w.cells.map(({ entity_id, model_id, mentions }) => ({ entity_id, model_id, mentions })) },
-      entities: r.entities.map(({ id, name }) => ({ id, name })),
-    };
+    results[g.slug] = keep(r);
   }
   console.log(`GenRank: ${week} 주의 질문 ${genres.length}개를 받았어요`);
   return { week, results };
@@ -65,8 +59,12 @@ function buildGenrank(raw: RawGenrank): Genrank {
       console.warn(`확인 필요: ${g.slug} 질문이 바뀌었어요 → ${r.question.text} (${r.question.status})`);
     const counted = countAi(r, inGenre(g.slug));
     if (!counted.total || !Object.keys(counted.channels).length) throw new Error(`GenRank: ${g.slug}에 셀 수 있는 답이 없어요`);
-    out.genres[g.slug] = counted;
+    if (!hasLengths(r)) throw new Error('GenRank: 저장된 응답에 길이 표기가 없어요. --cached 없이 다시 받아야 해요');
+    const lengths = countLengths(r);
+    if (!lengths.answers) throw new Error(`GenRank: ${g.slug}에 최근 주의 답이 없어요`);
+    out.genres[g.slug] = { ...counted, ...lengths };
   }
+  console.log('길이를 적은 답:', genres.map((g) => `${g.name} ${out.genres[g.slug].timed}/${out.genres[g.slug].answers}`).join(', '));
   return out;
 }
 

@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { endsText, lengthText, pickVideo, shuffle, weight } from '../src/lib/pick.ts';
 import type { Video } from '../src/lib/rules.ts';
+import { findTitle, rowText, sourceText, sum, totalText } from '../src/lib/answers.ts';
+import { DAY } from '../src/lib/rules.ts';
+import { readLast, readLater, Saved, type Later } from '../src/lib/saved.ts';
 import { Seen } from '../src/lib/seen.ts';
 
 const make = (channel: string, n: number): Video[] =>
@@ -62,6 +65,55 @@ test('저장이 막히거나 값이 깨져도 그 방문 동안은 기억한다'
     s.setItem('sikgi:seen', bad);
     assert.equal(new Seen(() => s).all.size, bad.includes('ok') ? 1 : 0);
   }
+});
+
+const LATER: Later = { id: 'abcdefghijk', title: '제목', name: '채널', sec: 762, time: 20, genre: 'funny', at: Date.now() };
+
+test('담아둔 영상은 하나만 남고, 빼거나 30일이 지나면 없어진다', () => {
+  const s = fake();
+  const later = () => new Saved('k', readLater, () => s);
+  assert.equal(later().get(), null);
+  assert.equal(later().set(LATER), true);
+  later().set({ ...LATER, id: 'ABCDEFGHIJK' });
+  assert.equal(later().get()!.id, 'ABCDEFGHIJK');
+  later().set(null);
+  assert.equal(s.getItem('k'), null);
+  assert.ok(readLater({ ...LATER, at: 0 }, 30 * DAY - 1));
+  assert.equal(readLater({ ...LATER, at: 0 }, 30 * DAY), null);
+  assert.equal(readLater({ ...LATER, at: 5 * DAY }, 0), null);
+  s.setItem('k', JSON.stringify({ ...LATER, at: Date.now() - 31 * DAY }));
+  later();
+  assert.equal(s.getItem('k'), null, '기한이 지난 값은 지운다');
+});
+
+test('담아둔 값이나 지난번 값이 깨졌거나 저장이 막혀도 동작한다', () => {
+  const s = fake();
+  for (const bad of ['{', '1', '"x"', '[]', '{}', JSON.stringify({ ...LATER, id: '<img>' }), JSON.stringify({ ...LATER, sec: 'x' }), JSON.stringify({ ...LATER, time: 99 }), JSON.stringify({ ...LATER, title: null })]) {
+    s.setItem('k', bad);
+    assert.equal(new Saved('k', readLater, () => s).get(), null, bad);
+    s.setItem('k', bad);
+    assert.equal(new Saved('k', readLast, () => s).get()?.mood, undefined, bad);
+  }
+  const blocked = new Saved('k', readLast, () => { throw new Error('SecurityError'); });
+  assert.equal(blocked.set({ time: 30, mood: 'any' }), false);
+  assert.deepEqual(blocked.get(), { time: 30, mood: 'any' });
+  // 읽기는 되는데 쓰기만 막힌 브라우저
+  const full = new Saved('k', readLast, () => ({ ...fake(), setItem() { throw new Error('QuotaExceededError'); } }) as unknown as Storage);
+  assert.equal(full.set({ time: 10, mood: 'it' }), false);
+  assert.equal(full.get()!.mood, 'it');
+});
+
+test('답 편수에 따라 제목과 문장이 바뀐다', () => {
+  const title = (answers: number, timed: number) => findTitle({ answers, timed }).join(' ');
+  assert.equal(title(42, 0), 'AI는 뭘 볼지만 말하고, 몇 분인지는 안 알려줘요');
+  for (const n of [1, 5, 20]) assert.equal(title(42, n), 'AI는 뭘 볼지는 말해도, 몇 분인지는 잘 안 알려줘요');
+  for (const n of [21, 42]) assert.equal(title(42, n), '이번 주 AI 답, 영상 길이를 얼마나 적었을까요?');
+  assert.deepEqual(sum([{ answers: 6, timed: 2 }, { answers: 8, timed: 0 }]), { answers: 14, timed: 2 });
+  assert.equal(totalText({ answers: 14, timed: 2 }), '답 14편 중 영상 길이를 "몇 분"이라고 적은 답은 2편');
+  assert.equal(rowText({ answers: 8, timed: 0 }), '답 8편 중 길이를 적은 답은 0편이에요');
+  assert.match(sourceText({ answers: 6, timed: 0 }), /적혀 있지 않아서/);
+  assert.match(sourceText({ answers: 6, timed: 2 }), /6편 중 길이를 적은 건 2편이라/);
+  assert.match(sourceText({ answers: 6, timed: 6 }), /6편이 모두/);
 });
 
 test('길이 문구', () => {

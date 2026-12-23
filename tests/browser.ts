@@ -6,7 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { preview } from 'astro';
 import { chromium, type BrowserContextOptions, type Page } from 'playwright-core';
 import { inspect } from '../scripts/release.ts';
-import type { Genre } from '../src/lib/types.ts';
+import type { Genrank, Genre } from '../src/lib/types.ts';
 
 const PORT = 4329;
 const URL_ = `http://localhost:${PORT}/sikgi/`;
@@ -14,10 +14,11 @@ const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isM
 const PC = { viewport: { width: 1280, height: 800 } };
 mkdirSync('screenshots', { recursive: true });
 
-const FAKE_YT = `window.YT = { PlayerState: { PLAYING: 1 }, Player: class {
+const FAKE_YT = `window.YT = { PlayerState: { PLAYING: 1, BUFFERING: 3 }, Player: class {
   constructor(el, o) { this.f = document.createElement('iframe'); this.f.title = 'fake'; el.replaceWith(this.f); window.shown = (window.shown || []).concat(o.videoId); window.vars = o.playerVars;
-    window.fail = () => o.events.onError({ data: 150 }); window.playing = () => o.events.onStateChange({ data: 1 });
+    window.fail = () => o.events.onError({ data: 150 }); window.playing = () => { this.s = 1; o.events.onStateChange({ data: 1 }); }; window.state = () => this.s;
     if (window.alwaysFail) setTimeout(window.fail, 20); }
+  getPlayerState() { return this.s; } pauseVideo() { this.s = 2; } playVideo() { this.s = 1; }
   destroy() { this.f.remove(); }
 } }; onYouTubeIframeAPIReady();`;
 
@@ -46,6 +47,8 @@ async function check(name: string, run: (page: Page) => Promise<void>, opt: Brow
 
 const shot = (page: Page, name: string) => page.screenshot({ path: `screenshots/${name}.png` });
 const mood = (page: Page, name: string) => page.locator('#pick').getByRole('button', { name, exact: true }).click();
+/** 새로 들어온 상태로 연다. 같은 주소로 바로 옮기면 새로고침처럼 보던 화면이 살아난다 */
+const enter = async (page: Page) => { await page.goto('about:blank'); await page.goto(URL_); };
 const title = async (page: Page) => (await page.locator('[data-title]').textContent())!;
 const picked = (page: Page) => page.locator('#result [data-act="next"]:enabled').waitFor();
 const shown = (page: Page) => page.evaluate(() => (window as unknown as { shown: string[] }).shown);
@@ -402,7 +405,7 @@ try {
 
     check('자바스크립트 없이도 무엇을 어디서 고르는지 읽힌다', async (p) => {
       const genres = JSON.parse(readFileSync('genres.json', 'utf8')) as Genre[];
-      assert.deepEqual(inspect('dist', genres, ['not-a-real-key-1', 'not-a-real-key-2']), []);
+      assert.deepEqual(inspect('dist', genres, ['not-a-real-key-1', 'not-a-real-key-2'], JSON.parse(readFileSync('data/genrank.json', 'utf8')) as Genrank), []);
       await p.goto(URL_);
       await p.getByText('밥 먹는 시간에 맞는 유튜브 영상을 하나만 골라드려요').waitFor();
       const rows = p.locator('#where li');
@@ -432,6 +435,144 @@ try {
         await p.locator('#where').waitFor();
       }, opt as BrowserContextOptions)),
 
+    ...[[390, PHONE], [1280, { ...PC, isMobile: false, hasTouch: false }]].map(([w, opt]) =>
+      check(`담고, 바꾸고, 빼고, 지난번처럼 시작한다 (${w})`, async (p) => {
+        type W = { playing: () => void; state: () => number };
+        const later = p.locator('[data-act="later"]');
+        const note = p.locator('[data-later-note]');
+        const stored = () => p.evaluate(() => JSON.parse(localStorage.getItem('sikgi:later') ?? 'null') as { id: string; title: string } | null);
+        const now = async () => (await shown(p)).at(-1)!;
+        await p.goto(URL_);
+        assert.equal(await p.locator('[data-back]').isVisible(), false, '처음 온 사람에게는 보이지 않아야 해요');
+        await shot(p, `30-처음-${w}`);
+        await mood(p, '웃긴 거');
+        await picked(p);
+        const first = await now();
+        assert.match((await p.locator('[data-question]').textContent())!, /답 \d+편.*길이는 식기전에가 확인했어요/);
+        // 담고, 다시 누르면 확인 없이 뺀다
+        await later.click();
+        assert.equal(await note.textContent(), '담아뒀어요. 다음에 오면 첫 화면에 있어요.');
+        assert.equal(await later.textContent(), '담아둠');
+        await shot(p, `31-담아둠-${w}`);
+        await later.click();
+        assert.equal(await stored(), null);
+        assert.equal(await later.textContent(), '이따 볼래요');
+        await later.click();
+        assert.equal((await stored())!.id, first);
+        const firstTitle = await title(p);
+        // 다른 영상을 담으려 하면 묻는다
+        await p.locator('[data-act="next"]').click();
+        await picked(p);
+        await p.waitForFunction(() => (window as unknown as { shown: string[] }).shown.length === 2);
+        assert.equal(await later.textContent(), '이따 볼래요');
+        assert.equal(await note.textContent(), '');
+        const second = await now();
+        const box = p.locator('#confirm-swap');
+        const open = async () => { await later.click(); await box.waitFor(); };
+        const gone = () => box.waitFor({ state: 'hidden' });
+        await p.evaluate(() => (window as unknown as W).playing());
+        await open();
+        assert.equal(await p.evaluate(() => (window as unknown as W).state()), 2, '확인창이 열렸는데 멈추지 않았어요');
+        assert.equal(await p.evaluate(() => document.activeElement?.textContent), '그대로 두기');
+        assert.equal(await p.locator('[data-old-title]').textContent(), firstTitle);
+        assert.equal(await p.locator('[data-new-title]').textContent(), await title(p));
+        await noOverflow(p);
+        await shot(p, `32-바꾸기-확인-${w}`);
+        await p.keyboard.press('Escape');
+        await gone();
+        await p.waitForFunction(() => (window as unknown as W).state() === 1);
+        await open();
+        await box.locator('h2').click();
+        assert.ok(await box.isVisible(), '창 안을 눌렀는데 닫혔어요');
+        await p.mouse.click(5, 5);
+        await gone();
+        await open();
+        await box.getByRole('button', { name: '그대로 두기' }).click();
+        await gone();
+        assert.equal((await stored())!.id, first);
+        await open();
+        await box.getByRole('button', { name: '새 영상으로 바꾸기' }).click();
+        await gone();
+        await p.getByText('담아뒀어요. 다음에').waitFor();
+        assert.equal((await stored())!.id, second);
+        // 보던 중에 담은 것은 이어서 봐도 남는다
+        await p.evaluate(() => (window as unknown as W).playing());
+        assert.equal((await stored())!.id, second);
+        // 다시 온 사람
+        await enter(p);
+        await p.locator('[data-act="open-later"]').waitFor();
+        assert.equal(await p.locator('[data-last-name]').textContent(), '20분, 웃긴 거');
+        await p.evaluate(() => document.fonts.ready);
+        const last = (await p.locator('#pick .mood').last().boundingBox())!;
+        assert.ok(last.y + last.height <= p.viewportSize()!.height, `기분 버튼이 ${last.y + last.height}까지 내려가요`);
+        await noOverflow(p);
+        await shot(p, `33-다시-${w}`);
+        // 담아둔 영상을 열고, 틀기 시작하면 지운다
+        await p.locator('[data-act="open-later"]').click();
+        await picked(p);
+        await p.waitForFunction(() => (window as unknown as { shown?: string[] }).shown?.length);
+        assert.equal(await now(), second);
+        assert.equal(await later.textContent(), '담아둠');
+        assert.ok(await stored(), '틀기 전에 지워졌어요');
+        await p.evaluate(() => (window as unknown as W).playing());
+        assert.equal(await stored(), null);
+        assert.equal(await later.textContent(), '이따 볼래요');
+        await p.goBack();
+        await p.locator('[data-act="open-last"]').waitFor();
+        assert.equal(await p.locator('[data-act="open-later"]').isVisible(), false);
+        await shot(p, `34-지난번처럼만-${w}`);
+        await p.locator('[data-act="open-last"]').click();
+        await picked(p);
+        assert.equal(await p.locator('[data-now]').textContent(), '20분, 웃긴 거');
+      }, opt as BrowserContextOptions)),
+
+    check('담아둔 영상이 목록에서 빠졌거나, 기한이 지났거나, 값이 깨져도 이어진다', async (p) => {
+      const put = async (later: unknown, last: unknown) => {
+        await enter(p);
+        await p.evaluate(([a, b]) => { localStorage.setItem('sikgi:later', a); localStorage.setItem('sikgi:last', b); },
+          [later, last].map((x) => (typeof x === 'string' ? x : JSON.stringify(x))));
+        await p.reload();
+      };
+      const saved = { id: 'AAAAAAAAAAA', title: '<img src=x onerror=alert(1)>', name: '채널', sec: 762, time: 20, genre: 'funny', at: Date.now() };
+      await put(saved, { time: 40, mood: 'mukbang' });
+      assert.equal(await p.locator('[data-act="open-last"]').isVisible(), false, '막힌 칸인데 보여요');
+      await p.locator('[data-act="open-later"]').click();
+      await p.getByText('담아둔 영상이 지금 목록에 없어서, 같은 조건으로 다른 영상을 골랐어요.').waitFor();
+      await picked(p);
+      assert.equal(await p.locator('[data-now]').textContent(), '20분, 웃긴 거');
+      assert.equal(await p.evaluate(() => localStorage.getItem('sikgi:later')), null);
+      // 저장된 글은 글자로만 들어간다
+      await put(saved, { time: 20, mood: 'it' });
+      await p.locator('[data-act="open-last"]').click();
+      await picked(p);
+      await p.locator('[data-act="later"]').click();
+      assert.equal(await p.locator('[data-old-title]').textContent(), saved.title);
+      assert.equal(await p.locator('#confirm-swap img').count(), 0);
+      // 칸이 막혔으면 알리고 고르기에 남는다
+      await put({ ...saved, time: 40, genre: 'mukbang' }, 'null');
+      await p.locator('[data-act="open-later"]').click();
+      await p.locator('#pick').getByText('담아둔 영상이 지금 목록에 없어요').waitFor();
+      assert.equal(await p.locator('[data-back]').isVisible(), false);
+      for (const [a, b] of [[{ ...saved, at: Date.now() - 30 * 86_400_000 }, '{'], ['{', { time: 20, mood: '__proto__' }], ['[1]', '7']]) {
+        await put(a, b);
+        assert.equal(await p.locator('[data-back]').isVisible(), false);
+        assert.equal(await p.evaluate(() => localStorage.getItem('sikgi:later')), null);
+      }
+    }),
+
+    check('저장이 막히면 그 방문 동안만 담아둔다고 알린다', async (p) => {
+      await p.addInitScript(() => Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('막힘', 'SecurityError'); } }));
+      await p.goto(URL_);
+      assert.equal(await p.locator('[data-back]').isVisible(), false);
+      await mood(p, '여행');
+      await picked(p);
+      await p.locator('[data-act="later"]').click();
+      await p.getByText('저장이 막혀 있어서').waitFor();
+      await p.goBack();
+      await p.locator('[data-act="open-later"]').waitFor();
+      assert.equal(await p.locator('[data-last-name]').textContent(), '20분, 여행');
+    }),
+
     check('30일 넘은 데이터는 쓰지 않는다', async (p) => {
       await p.clock.setFixedTime(Date.now() + 31 * 86_400_000);
       await p.goto(URL_);
@@ -441,6 +582,8 @@ try {
 
     check('좁은 화면과 큰 글씨에서도 넘치지 않는다', async (p) => {
       await p.goto(URL_);
+      await p.evaluate(() => localStorage.setItem('sikgi:last', '{"time":40,"mood":"movie"}'));
+      await p.reload();
       await p.addStyleTag({ content: 'html{font-size:150%}' });
       await noOverflow(p);
       await mood(p, '먹방');

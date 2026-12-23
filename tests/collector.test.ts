@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { isInactive, isReplay, seconds, whyOut, type YtVideo } from '../collector/filter.ts';
-import { countAi, type Results } from '../collector/genrank.ts';
+import { countAi, countLengths, hasLengths, keep, lengthsIn, type ApiResults, type Results } from '../collector/genrank.ts';
 import { getJson, retryAfter } from '../collector/http.ts';
 import { recoverDir, replaceDir } from '../collector/store.ts';
 import { closedReason, slotOf } from '../src/lib/rules.ts';
@@ -66,10 +66,10 @@ test('최근 주에 측정된 AI만 세고 같은 채널은 묶는다', () => {
   const r: Results = {
     question: { text: 'q', status: 'active' }, week_start: '2026-12-20',
     responses: [
-      { model_id: 'a', week_start: '2026-12-20', status: 'ok' },
-      { model_id: 'b', week_start: '2026-12-20', status: 'empty' },
-      { model_id: 'c', week_start: '2026-12-20', status: 'failed' },
-      { model_id: 'old', week_start: '2026-12-13', status: 'ok' },
+      { model_id: 'a', week_start: '2026-12-20', status: 'ok', lengths: null },
+      { model_id: 'b', week_start: '2026-12-20', status: 'empty', lengths: null },
+      { model_id: 'c', week_start: '2026-12-20', status: 'failed', lengths: null },
+      { model_id: 'old', week_start: '2026-12-13', status: 'ok', lengths: null },
     ],
     entities: [{ id: '1', name: '쯔양' }, { id: '2', name: '쯔양 (유튜브 채널)' }, { id: '3', name: '모름' }],
     cells_4w: { cells: [
@@ -80,6 +80,30 @@ test('최근 주에 측정된 AI만 세고 같은 채널은 묶는다', () => {
   };
   const ch = [{ id: 'UC1', genrankNames: ['쯔양', '쯔양 (유튜브 채널)'] }, { id: 'UC2', genrankNames: ['없음'] }];
   assert.deepEqual(countAi(r, ch), { total: 2, channels: { UC1: 2 } });
+});
+
+test('답에 적힌 영상 길이만 찾는다', () => {
+  for (const [text, want] of [
+    ['점심엔 10분 정도가 좋아요', ['10분']], ['보통 10~20분이에요', ['10~20분']], ['1 ~ 3분짜리 짧은 영상', ['1 ~ 3분']],
+    ['10분-15분 길이', ['10분-15분']], ['최신 편은 **12분 51초**예요', ['12분 51초']], ['길면 1시간 30분까지', ['1시간 30분']],
+    ['10분과 30분 중에 골라요', ['10분', '30분']], ['20분, 또 20분', ['20분']], ['15 분 안팎', ['15 분']], ['10분 전후로 짧아요', ['10분']],
+    ['세 가지 분야를 분석해요', []], ['3분야로 나눠요', []], ['2분기 실적', []], ['3분할 화면', []], ['4분의 1', []],
+    ['3분 요리 채널', []], ['3분요리', []], ['저녁 7시 30분에 올라와요', []], ['10분 전에 올라온 영상', []], ['2인분 먹방', []],
+    ['이 3분을 추천해요', []], ['몇 분인지 몰라요', []], ['구독자 120만', []], ['', []],
+  ] as [string, string[]][]) assert.deepEqual(lengthsIn(text), want, text);
+});
+
+test('최근 주의 정상 답만 세고 답변 원문은 남기지 않는다', () => {
+  const at = (model_id: string, status: string, response_text?: string | null, week_start = '2026-12-20') => ({ model_id, week_start, status, response_text });
+  const r = keep({
+    question: { text: 'q', status: 'active' }, week_start: '2026-12-20', entities: [], cells_4w: { cells: [] },
+    responses: [at('a', 'ok', '지어낸 답이고 15분쯤 걸려요'), at('b', 'ok', '지어낸 답이고 길이는 없어요'), at('c', 'empty', '지어낸 20분 답'),
+      at('d', 'failed', '지어낸 30분'), at('e', 'ok', null), at('old', 'ok', '지어낸 40분', '2026-12-13')],
+  } as ApiResults);
+  assert.deepEqual(countLengths(r), { answers: 3, timed: 2 });
+  assert.ok(!JSON.stringify(r).includes('지어낸'));
+  assert.ok(hasLengths(r));
+  assert.ok(!hasLengths({ ...r, responses: [{ model_id: 'a', week_start: '2026-12-20', status: 'ok' }] } as unknown as Results));
 });
 
 test('영상 20개, 채널 5개부터 고를 수 있다', () => {

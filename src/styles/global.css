@@ -10,7 +10,7 @@ body {
   margin: 0; background: var(--surface); color: var(--ink);
   font: 400 1rem/1.55 'IBM Plex Sans KR', sans-serif; word-break: keep-all; overflow-wrap: anywhere;
 }
-h1, h2, .logo, .main, .second, .time, .mood, .again { font-family: var(--title); font-weight: 400; }
+h1, h2, .logo, .main, .second, .time, .mood, .again, .back span { font-family: var(--title); font-weight: 400; }
 h1, h2, h3, p { margin: 0; }
 h1 { font-size: 2.125rem; line-height: 1.17; }
 h2 { font-size: 1.5rem; line-height: 1.2; }
@@ -46,6 +46,12 @@ a.logo { display: inline-flex; align-items: center; min-height: 44px; text-decor
 /* 고르기 */
 #pick .wrap { padding-block: 18px 24px; }
 #pick .logo { margin-bottom: 14px; }
+.back { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 12px; }
+.back button { min-height: 60px; padding: 6px 14px; border: 0; border-radius: 12px; background: var(--ink); color: var(--surface); text-align: left; }
+.back :is(small, span) { display: block; }
+.back small { font-size: .8125rem; line-height: 1.3; }
+.back span { font-size: 1.1875rem; line-height: 1.2; }
+@media (hover: hover) { .back button:hover span { text-decoration: underline; text-underline-offset: 4px; } }
 .pick-time, .pick-mood { display: flex; flex-direction: column; gap: 14px; }
 .pick-mood { margin-top: 24px; }
 .bowl { position: relative; width: min(284px, 100%); aspect-ratio: 1; align-self: center; }
@@ -68,12 +74,18 @@ a.logo { display: inline-flex; align-items: center; min-height: 44px; text-decor
 
 .tagline { margin-top: 6px; font-size: .9375rem; }
 
-/* 어디서 골라오나요? */
+/* 이번 주에 찾은 사실, 어디서 골라오는지 */
 .where { padding-block: 32px 12px; }
 .where > p { margin-top: 10px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.legend span { display: inline-flex; align-items: center; gap: 4px; }
+.grains { display: flex; flex-wrap: wrap; }
+.grain { flex: none; fill: var(--seed-light); stroke: var(--seed-dark); stroke-width: 1.4; }
+.grain.on { fill: var(--accent); stroke: var(--accent); }
+.asked-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
 .asked { margin: 14px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .asked li { padding: 14px 0 6px; border-bottom: 1px solid var(--line); }
-.asked h3 { margin-bottom: 4px; font: 400 1.3125rem/1.3 var(--title); }
+.asked h3 { font: 400 1.3125rem/1.3 var(--title); }
 .asked-links { display: flex; flex-wrap: wrap; gap: 0 20px; font-size: .9375rem; font-weight: 500; }
 .asked-links a { display: inline-flex; align-items: center; min-height: 44px; }
 
@@ -104,6 +116,10 @@ a.logo { display: inline-flex; align-items: center; min-height: 44px; text-decor
 .source { padding-top: 14px; border-top: 1px solid var(--line); font-size: .9375rem; }
 .source .sub { font-size: .875rem; }
 
+.next { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.35fr); gap: 8px; }
+.next .second { min-height: 60px; padding-inline: 6px; }
+.second:disabled { color: var(--ink-sub); }
+
 /* 다 봤을 때 */
 .done { display: flex; flex-direction: column; min-height: 100svh; padding-block: 18px 28px; }
 .done > :is(h2, .note) { align-self: center; text-align: center; }
@@ -116,6 +132,15 @@ dialog::backdrop { background: rgb(46 23 9 / .6); }
 dialog p { margin: 10px 0 20px; }
 dialog form { display: grid; gap: 10px; }
 dialog .second { border: 2px solid var(--ink); }
+/* 여백까지 form이 차지해야 창 밖을 누른 것과 구분된다 */
+#confirm-swap { padding: 0; }
+#confirm-swap form { padding: 24px 20px 20px; }
+#confirm-swap p { margin: 0 0 4px; }
+:is(.swap-old, .swap-new) { padding: 12px 14px; border-radius: 12px; background: var(--track); }
+.swap-new { background: var(--seed-light); }
+:is(.swap-old, .swap-new) > * { display: block; line-height: 1.4; }
+:is(.swap-old, .swap-new) small { font-size: .8125rem; }
+:is(.swap-old, .swap-new) span { font-size: .875rem; }
 
 /* 장르, 채널, 안내 페이지 */
 .hero { background: var(--bg); padding-block: 18px 24px; }
@@ -146,11 +171,20 @@ dialog .second { border: 2px solid var(--ink); }
 .footer nav { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .footer a { display: inline-flex; align-items: center; min-height: 44px; }
 
+/* 버튼이 더 있어도 기분까지 한 화면에 들어오게 */
+@media (max-width: 899px) {
+  .returning .tagline { display: none; }
+  .returning .bowl { width: min(248px, 100%); }
+  .returning .bowl-text { font-size: 64px; }
+  .returning .pick-mood { margin-top: 18px; }
+  .returning :is(.pick-time, .pick-mood) { gap: 12px; }
+}
 @media (min-width: 900px) {
   body { font-size: 1.0625rem; }
   .wrap, .footer { padding-inline: 32px; }
   .logo { font-size: 1.875rem; }
   #pick .wrap { max-width: 1064px; padding-block: 24px 40px; }
+  .back { max-width: 648px; margin-bottom: 20px; }
   .pick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: center; }
   .pick-time { max-width: 420px; }
   .pick-mood { margin-top: 0; }
@@ -158,8 +192,9 @@ dialog .second { border: 2px solid var(--ink); }
   #pick .mood { min-height: 84px; }
 
   .where { max-width: 1064px; padding-block: 48px 24px; }
-  .asked li { display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; gap: 24px; align-items: center; padding-block: 12px; }
-  .asked h3 { margin: 0; }
+  .asked li { display: grid; grid-template-columns: 180px minmax(0, 1fr) auto; gap: 24px; align-items: center; padding-block: 12px; }
+  .asked-head { display: grid; justify-content: start; gap: 6px; margin: 0; }
+  .where h2 br { display: none; }
   .asked-links { display: grid; justify-items: start; min-width: 180px; }
   .asked-links a { min-height: 32px; }
 

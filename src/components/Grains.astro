@@ -1,0 +1,10 @@
+---
+// 답 1편이 밥알 1개. 옆에 같은 숫자를 글로도 적으므로 화면 읽기에서는 뺀다
+import type { Counted } from '../lib/answers.ts';
+const { answers, timed } = Astro.props as Counted;
+---
+<span class="grains" aria-hidden="true">
+  {Array.from({ length: answers }, (_, i) => (
+    <svg class:list={['grain', { on: i < timed }]} width="19" height="16" viewBox="0 0 19 16"><ellipse cx="9.5" cy="8" rx="8.2" ry="4.4" transform="rotate(-32 9.5 8)" /></svg>
+  ))}
+</span>

@@ -6,7 +6,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
-import type { Genre } from '../src/lib/types.ts';
+import type { Genrank, Genre } from '../src/lib/types.ts';
 import { activate, expire, inspect, lock, prepare } from './release.ts';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
@@ -33,7 +33,7 @@ function release(name: string, dir: string) {
   const keys = KEYS.map((k) => file[k] ?? process.env[k] ?? '');
   const genres = JSON.parse(readFileSync(join(REPO, 'genres.json'), 'utf8')) as Genre[];
   const purged = !existsSync(join(REPO, 'data/videos'));
-  const bad = inspect(dir, genres, keys, purged);
+  const bad = inspect(dir, genres, keys, JSON.parse(readFileSync(join(REPO, 'data/genrank.json'), 'utf8')) as Genrank, purged);
   if (bad.length) throw new Error(`검사 실패: ${bad.join(' / ')}`);
   activate(ROOT, name);
   log(`검사 통과, ${name}으로 교체했어요${purged ? '. 영상 데이터가 없어 안내 화면만 나와요' : ''}`);

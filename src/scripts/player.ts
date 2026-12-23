@@ -22,9 +22,10 @@ export class Player {
   private yt: YT.Player | null = null;
   private wanted = '';
   private box: HTMLElement;
-  private on: { error: () => void; play: () => void };
+  private on: { error: () => void; play: (first: boolean) => void };
+  private held = false;
 
-  constructor(box: HTMLElement, on: { error: () => void; play: () => void }) {
+  constructor(box: HTMLElement, on: { error: () => void; play: (first: boolean) => void }) {
     this.box = box;
     this.on = on;
   }
@@ -37,6 +38,7 @@ export class Player {
     if (this.wanted !== id) return; // 기다리는 동안 다른 영상으로 바뀌었다
     const spot = document.createElement('div');
     this.box.replaceChildren(spot);
+    let first = true;
     const mine = (run: () => void) => () => { if (this.wanted === id) run(); };
     this.yt = new YT.Player(spot, {
       videoId: id,
@@ -45,13 +47,26 @@ export class Player {
       playerVars: { autoplay: 0, playsinline: 1, rel: 0, hl: 'ko', origin: location.origin },
       events: {
         onError: mine(this.on.error),
-        onStateChange: (e) => { if (e.data === YT.PlayerState.PLAYING) mine(this.on.play)(); },
+        onStateChange: (e) => { if (e.data === YT.PlayerState.PLAYING) mine(() => { this.on.play(first); first = false; })(); },
       },
     });
   }
 
+  /** 확인창이 열려 있는 동안 멈춘다. 틀고 있던 것만 resume에서 이어진다 */
+  pause() {
+    const state = this.yt?.getPlayerState?.();
+    this.held = state === YT.PlayerState?.PLAYING || state === YT.PlayerState?.BUFFERING;
+    if (this.held) this.yt!.pauseVideo();
+  }
+
+  resume() {
+    if (this.held) this.yt?.playVideo();
+    this.held = false;
+  }
+
   close() {
     this.wanted = '';
+    this.held = false;
     this.yt?.destroy();
     this.yt = null;
     this.box.replaceChildren();

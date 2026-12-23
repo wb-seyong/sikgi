@@ -1,9 +1,10 @@
 // 버전 폴더 검사, 교체, 정리. root/releases/{시각} 에 만들고 root/current 링크가 공개 중인 버전을 가리킨다
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { rowText, sum, totalText } from '../src/lib/answers.ts';
 import type { ClientData } from '../src/lib/data.ts';
 import { DAY, PURGE_DAYS } from '../src/lib/rules.ts';
-import type { Genre } from '../src/lib/types.ts';
+import type { Genrank, Genre } from '../src/lib/types.ts';
 
 const LOCK_HOURS = 2;
 
@@ -34,7 +35,7 @@ export const textOf = (html: string) =>
 const BROKEN = /지 못(?:해|했)|수 없어요\. 나중에|못 틀어요|다시 시도|고르는 중|다 보여드렸어요|목록에 없어|데이터가 없|영상이 없|실패|고장|오류/;
 
 /** 공개해도 되는지 본다. 문제 목록을 돌려주며, 비어 있으면 통과다. purged는 보관 기한 때문에 영상 데이터를 지운 상태 */
-export function inspect(dir: string, genres: Pick<Genre, 'slug' | 'questionSlug'>[], keys: string[], purged = false): string[] {
+export function inspect(dir: string, genres: Pick<Genre, 'slug' | 'questionSlug'>[], keys: string[], genrank: Pick<Genrank, 'genres'> | null, purged = false): string[] {
   const bad: string[] = [];
   for (const page of ['index.html', '404.html', ...genres.map((g) => `genre/${g.slug}/index.html`)]) {
     if (!existsSync(join(dir, page)) || !/<h1[\s>]/.test(readFileSync(join(dir, page), 'utf8'))) bad.push(`${page}이 없거나 비었어요`);
@@ -53,6 +54,18 @@ export function inspect(dir: string, genres: Pick<Genre, 'slug' | 'questionSlug'
     }
     const first = readFileSync(join(dir, 'index.html'), 'utf8').replace(/<script\b.*?<\/script>/gs, '');
     for (const g of genres) if (!first.includes(`href="https://www.genrank.com/ko-kr/q/${g.questionSlug}"`)) bad.push(`첫 화면에 ${g.slug}의 GenRank 질문 링크가 없어요`);
+    // 길이를 적은 답의 편수가 데이터와 같은지, 글과 밥알을 모두 본다
+    const counted = genres.map((g) => genrank?.genres[g.slug]);
+    if (!counted.every((c) => c?.answers)) bad.push('data/genrank.json에 답 편수가 없어요');
+    else {
+      if (!textOf(first).includes(totalText(sum(counted as { answers: number; timed: number }[])))) bad.push('첫 화면에 답 편수 합계가 없어요');
+      for (const [i, g] of genres.entries()) {
+        const row = first.split('<li').find((x) => x.includes(`/q/${g.questionSlug}"`)) ?? '';
+        const { answers, timed } = counted[i]!;
+        if (!textOf(`<li${row}`).includes(rowText({ answers, timed })) || row.match(/class="grain[ "]/g)?.length !== answers || (row.match(/class="grain on"/g)?.length ?? 0) !== timed)
+          bad.push(`첫 화면에 ${g.slug}의 답 편수가 없거나 데이터와 달라요`);
+      }
+    }
   }
   if (keys.length < 2 || keys.some((k) => k.length < 10)) bad.push('API 키를 읽지 못해 노출 검사를 할 수 없어요');
   else if (existsSync(dir)) for (const f of filesIn(dir)) {

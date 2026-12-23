@@ -1,6 +1,7 @@
 ---
 import Doc from '../layouts/Doc.astro';
 import { genres, weekLabel } from '../lib/data.ts';
+import { sum, totalText } from '../lib/answers.ts';
 import { link } from '../lib/link.ts';
 import { SLOTS } from '../lib/rules.ts';
 ---
@@ -14,12 +15,15 @@ import { SLOTS } from '../lib/rules.ts';
     <li>채널을 먼저 뽑고 그 안에서 영상 하나를 뽑아요. 추천한 AI가 많은 채널은 조금 더 자주 나와요.</li>
     <li>한 번 나온 영상은 다시 나오지 않게 이 브라우저에 기록해요. 최근 500개까지 기억해요.</li>
   </ol>
+  <h2>다음 끼니에 이어서 보기</h2>
+  <p>"이따 볼래요"를 누르면 영상 하나를 담아둘 수 있어요. 다시 오면 첫 화면에서 담아둔 영상을 열거나, 지난번에 고른 시간과 기분으로 바로 시작할 수 있어요. 둘 다 이 브라우저에만 저장해요.</p>
   <h2>시간은 이렇게 나눠요</h2>
   <ul>{SLOTS.map((s) => <li>{s.label}: {s.from}분 이상 {s.to}분 미만</li>)}</ul>
   <h2>이런 영상은 빼요</h2>
   <p>6분보다 짧거나 70분을 넘는 영상, 라이브와 라이브 다시보기, 아동용, 연령 제한, 한국이나 다른 사이트에서 틀 수 없는 영상은 빼요. 재테크는 180일, IT는 2년 안에 올린 영상만 골라요.</p>
   <h2>AI에 물어본 질문</h2>
   <ul>{genres.map((g) => <li><a href={link(`genre/${g.slug}/`)}>{g.name}</a>: "{g.question}"</li>)}</ul>
+  <p>{weekLabel}의 {totalText(sum(genres))}이에요. 그래서 영상 길이는 식기전에가 유튜브에서 확인해요. 답에 적힌 숫자만 센 것이라, 되묻는 문장에 나온 길이도 들어가요.</p>
   <p>지금 쓰는 답은 {weekLabel}까지 최근 4주 동안 측정한 것이에요. 추천한 AI 수는 품질이나 인기 순위가 아니에요.</p>
   <p><a href="https://www.genrank.com/">출처: GenRank.com</a></p>
 </Doc>

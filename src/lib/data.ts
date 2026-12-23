@@ -1,6 +1,7 @@
 // 빌드 때 data/를 읽어 화면에 쓸 모양으로 만든다
 import { existsSync, readFileSync } from 'node:fs';
 import { DAY, KEEP_DAYS, SLOTS, closedReason, type Time, type Video } from './rules.ts';
+import { sourceText } from './answers.ts';
 import type { Channel, Genrank, Genre, VideoFile } from './types.ts';
 
 const read = <T>(path: string): T | null => (existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as T) : null);
@@ -16,6 +17,7 @@ let collected: string | null = null;
 
 export const genres = read<Genre[]>('genres.json')!.map((g) => {
   const ai = genrank.genres[g.slug];
+  if (!ai?.answers) throw new Error(`data/genrank.json에 ${g.slug}의 답 수가 없어요. npm run collect -- --cached-youtube를 실행하세요`);
   const videos = {} as Record<Time, Video[]>;
   for (const { time } of SLOTS) {
     const file = read<VideoFile>(`data/videos/${g.slug}-${time}.json`);
@@ -38,7 +40,7 @@ export const genres = read<Genre[]>('genres.json')!.map((g) => {
     .filter((c) => c.times.length)
     .sort((a, b) => b.ai - a.ai);
   const genrankUrl = `https://www.genrank.com/ko-kr/q/${g.questionSlug}`;
-  return { ...g, genrankUrl, aiTotal: ai.total, videos, closed, channels, times: SLOTS.filter((s) => !closed[s.time]).map((s) => s.time) };
+  return { ...g, genrankUrl, aiTotal: ai.total, answers: ai.answers, timed: ai.timed, videos, closed, channels, times: SLOTS.filter((s) => !closed[s.time]).map((s) => s.time) };
 });
 
 /** 유튜브 데이터를 받은 때. 쓸 수 있는 데이터가 없으면 null */
@@ -51,7 +53,9 @@ export const bestTime = (times: Time[]): Time | undefined => (times.includes(20)
 export const client = {
   collectedAt,
   weekLabel,
-  genres: genres.map(({ slug, name, question, genrankUrl, aiTotal, closed }) => ({ slug, name, question, genrankUrl, aiTotal, closed })),
+  genres: genres.map(({ slug, name, question, genrankUrl, aiTotal, closed, answers, timed }) => ({
+    slug, name, question, genrankUrl, aiTotal, closed, lengths: sourceText({ answers, timed }),
+  })),
   channels: Object.fromEntries(genres.flatMap((g) => g.channels.map((c) => [c.id, { slug: c.slug, name: c.name, ai: c.ai }]))),
 };
 export type ClientData = typeof client;

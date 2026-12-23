@@ -12,4 +12,12 @@ export const TEXT: Record<string, string> = {
   'clear-body': '이 브라우저에 저장한 나온 영상 기록이 모두 지워지고, 봤던 영상이 다시 나올 수 있어요.',
   'clear-yes': '기록 지우기',
   'clear-no': '그대로 두기',
+  later: '담아둔 영상',
+  last: '지난번처럼',
+  'swap-title': '담아둔 영상을 바꿀까요?',
+  'swap-body': '하나만 담아둘 수 있어요.',
+  'swap-old': '지금 담아둔 영상',
+  'swap-new': '새로 담을 영상',
+  'swap-yes': '새 영상으로 바꾸기',
+  'swap-no': '그대로 두기',
 };
