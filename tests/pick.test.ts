@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { endsText, lengthText, pickVideo, shuffle, weight } from '../src/lib/pick.ts';
 import type { Video } from '../src/lib/rules.ts';
+import type { Genre } from '../src/lib/types.ts';
 import { agreeNames, agreeText, agreeTitle, leastAgreed, lengthTitle, sourceText, sum, totalText } from '../src/lib/answers.ts';
 import { DAY, type Time } from '../src/lib/rules.ts';
 import { readLast, readLater, Saved, type Later } from '../src/lib/saved.ts';
@@ -116,12 +118,14 @@ test('모두 꼽은 채널 수에 따라 제목과 문장이 바뀐다', () => {
   assert.equal(agreeNames(g('', 2).agree), '6곳이 모두 꼽은 채널: 채널0, 채널1');
 });
 
+const source = (slug: string, open = true, today = true) => ({
+  slug, today, aiTotal: 6, closed: { 10: null, 20: open ? null : '영상이 적어요', 30: null, 40: null } as Record<Time, string | null>,
+  videos: { 10: [], 20: open ? [...make(`${slug}A`, 30), ...make(`${slug}B`, 30)] : [], 30: [], 40: [] } as Record<Time, Video[]>,
+  channels: ['A', 'B'].map((x) => ({ id: slug + x, name: x, ai: 3 })),
+});
+
 test('오늘의 한 편은 한국 날짜와 데이터가 같으면 같고, 장르는 날마다 바뀐다', () => {
-  const g = (slug: string, open = true) => ({
-    slug, aiTotal: 6, closed: { 10: null, 20: open ? null : '영상이 적어요', 30: null, 40: null } as Record<Time, string | null>,
-    videos: { 10: [], 20: open ? [...make(`${slug}A`, 30), ...make(`${slug}B`, 30)] : [], 30: [], 40: [] } as Record<Time, Video[]>,
-    channels: ['A', 'B'].map((x) => ({ id: slug + x, name: x, ai: 3 })),
-  });
+  const g = source;
   const list = [g('a'), g('b'), g('c', false)];
   const at = (iso: string) => pickToday(list, Date.parse(iso))!;
   const day = at('2026-12-22T15:00:00Z'); // 한국 23일 0시
@@ -132,6 +136,16 @@ test('오늘의 한 편은 한국 날짜와 데이터가 같으면 같고, 장�
   assert.deepEqual([...new Set(days.map((d) => d.genre.slug))].sort(), ['a', 'b']);
   assert.ok(new Set(days.map((d) => d.video.id)).size > 30);
   assert.equal(pickToday([g('a', false)], 0), null);
+  assert.equal(pickToday([g('a', false), g('b', true, false)], 0), null, '쓰지 않는 장르만 열려 있으면 고르지 않는다');
+});
+
+test('재테크와 IT는 7일 연속 어느 날에도 오늘의 한 편에 나오지 않는다', () => {
+  const list = (JSON.parse(readFileSync('genres.json', 'utf8')) as Genre[]).map((g) => source(g.slug, true, g.today));
+  assert.equal(list.length, 7);
+  for (let start = 0; start < 7; start++) {
+    const week = Array.from({ length: 7 }, (_, i) => pickToday(list, Date.parse('2026-12-23T00:00:00Z') + (start + i) * DAY)!.genre.slug);
+    assert.deepEqual([...new Set(week)].sort(), ['animal', 'funny', 'movie', 'mukbang', 'travel']);
+  }
 });
 
 test('목록 날짜는 한국 날짜로 적는다', () => {

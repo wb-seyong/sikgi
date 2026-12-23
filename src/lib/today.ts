@@ -19,11 +19,11 @@ function seeded(seed: number) {
   };
 }
 
-interface Source { aiTotal: number; closed: Record<Time, string | null>; videos: Record<Time, Video[]>; channels: { id: string; name: string; ai: number }[] }
+interface Source { today: boolean; aiTotal: number; closed: Record<Time, string | null>; videos: Record<Time, Video[]>; channels: { id: string; name: string; ai: number }[] }
 
-/** 20분 칸이 열린 장르가 없으면 null */
+/** genres.json에서 today가 true인 장르만 쓴다. 그중 20분 칸이 열린 장르가 없으면 null */
 export function pickToday<G extends Source>(genres: G[], now: number) {
-  const open = genres.filter((g) => !g.closed[TODAY_TIME]);
+  const open = genres.filter((g) => g.today && !g.closed[TODAY_TIME]);
   if (!open.length) return null;
   const day = kstDay(now);
   const genre = open[day % open.length];

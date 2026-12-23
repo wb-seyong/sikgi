@@ -9,7 +9,7 @@ import { DAY } from '../src/lib/rules.ts';
 import { CHOOSING, EXPIRED, TEXT } from '../src/lib/text.ts';
 
 const KEYS = ['test-key-genrank', 'test-key-youtube'];
-const GENRES = [{ slug: 'a', title: '가 유튜브 채널', questionSlug: 'q-a' }, { slug: 'b', title: '나 유튜브 채널', questionSlug: 'q-b' }];
+const GENRES = [{ slug: 'a', title: '가 유튜브 채널', questionSlug: 'q-a', today: true }, { slug: 'b', title: '나 유튜브 채널', questionSlug: 'q-b', today: false }];
 const GENRANK = { genres: {
   a: { total: 3, channels: {}, answers: 3, timed: 1, agree: { total: 3, places: 4, all: ['하나'] } },
   b: { total: 2, channels: {}, answers: 2, timed: 0, agree: { total: 2, places: 3, all: [] } },
@@ -36,7 +36,7 @@ function site(dir: string, { open = true, collectedAt = new Date().toISOString()
 
 test('검사: 정상이면 통과하고 빠진 것이 있으면 막는다', () => {
   assert.deepEqual(look(site(temp()), GENRES, KEYS), []);
-  assert.match(look(site(temp()), [...GENRES, { slug: 'c', title: '다', questionSlug: 'q-c' }], KEYS).join(), /genre\/c/);
+  assert.match(look(site(temp()), [...GENRES, { slug: 'c', title: '다', questionSlug: 'q-c', today: true }], KEYS).join(), /genre\/c/);
   assert.match(look(temp(), GENRES, KEYS).join(), /index\.html/);
   const closed = site(temp(), { open: false });
   assert.match(look(closed, GENRES, KEYS).join(), /고를 수 있는 칸/);
@@ -70,6 +70,8 @@ test('검사: 정상인데 고장으로 읽힐 말이 있거나 GenRank 질문 �
   // 오늘의 한 편은 고를 영상이 있으면 있어야 하고, 목록에 있는 영상이어야 한다
   assert.match(look(change('index.html', TODAY, ''), GENRES, KEYS).join(), /오늘의 한 편이 없어요/);
   assert.match(look(change('index.html', 'v=video-id-07', 'v=video-id-99'), GENRES, KEYS).join(), /영상 목록에 없어요/);
+  assert.match(look(change('index.html', 'mood=a', 'mood=b'), GENRES, KEYS).join(), /영상 목록에 없어요/, '쓰지 않는 장르의 영상');
+  assert.deepEqual(look(change('index.html', TODAY, ''), GENRES.map((g) => ({ ...g, today: false })), KEYS), [], '쓰는 장르가 없으면 구역이 없어도 된다');
   assert.match(look(change('index.html', '12분 47초', '12분 48초'), GENRES, KEYS).join(), /제목이나 길이가/);
   assert.match(look(site(temp()), GENRES, KEYS, true).join(), /오늘의 한 편이 남아/);
   // 데이터가 정말 없으면 안내 화면을 공개한다

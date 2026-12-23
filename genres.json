@@ -1,9 +1,9 @@
 [
-  {"slug": "funny", "name": "웃긴 거", "title": "웃긴 유튜브 채널", "questionSlug": "youtube-best-general-2", "question": "웃긴 예능 유튜브 채널 추천해 줘", "maxAgeDays": null},
-  {"slug": "mukbang", "name": "먹방", "title": "먹방 유튜브 채널", "questionSlug": "youtube-best-general-6", "question": "먹방 유튜브 채널 순위 알려줘", "maxAgeDays": null},
-  {"slug": "travel", "name": "여행", "title": "여행 유튜브 채널", "questionSlug": "creators-best-general-5", "question": "여행 콘텐츠 재밌게 만드는 크리에이터 누구야?", "maxAgeDays": null},
-  {"slug": "animal", "name": "동물", "title": "동물 유튜브 채널", "questionSlug": "youtube-best-general-7", "question": "강아지나 고양이 나오는 동물 유튜브 채널 추천해 줘", "maxAgeDays": null},
-  {"slug": "movie", "name": "영화 리뷰", "title": "영화 리뷰 유튜브 채널", "questionSlug": "youtube-best-general-4", "question": "영화 리뷰 유튜브 채널 중에 볼 만한 거 추천해 줘", "maxAgeDays": null},
-  {"slug": "it", "name": "IT", "title": "IT 유튜브 채널", "questionSlug": "youtube-best-general-3", "question": "IT 기기 리뷰 잘하는 유튜브 채널 추천해 줘", "maxAgeDays": 730},
-  {"slug": "money", "name": "재테크", "title": "재테크 유튜브 채널", "questionSlug": "creators-best-general-2", "question": "재테크 공부하기 좋은 유튜버 추천해 줘", "maxAgeDays": 180}
+  {"slug": "funny", "name": "웃긴 거", "title": "웃긴 유튜브 채널", "questionSlug": "youtube-best-general-2", "question": "웃긴 예능 유튜브 채널 추천해 줘", "maxAgeDays": null, "today": true},
+  {"slug": "mukbang", "name": "먹방", "title": "먹방 유튜브 채널", "questionSlug": "youtube-best-general-6", "question": "먹방 유튜브 채널 순위 알려줘", "maxAgeDays": null, "today": true},
+  {"slug": "travel", "name": "여행", "title": "여행 유튜브 채널", "questionSlug": "creators-best-general-5", "question": "여행 콘텐츠 재밌게 만드는 크리에이터 누구야?", "maxAgeDays": null, "today": true},
+  {"slug": "animal", "name": "동물", "title": "동물 유튜브 채널", "questionSlug": "youtube-best-general-7", "question": "강아지나 고양이 나오는 동물 유튜브 채널 추천해 줘", "maxAgeDays": null, "today": true},
+  {"slug": "movie", "name": "영화 리뷰", "title": "영화 리뷰 유튜브 채널", "questionSlug": "youtube-best-general-4", "question": "영화 리뷰 유튜브 채널 중에 볼 만한 거 추천해 줘", "maxAgeDays": null, "today": true},
+  {"slug": "it", "name": "IT", "title": "IT 유튜브 채널", "questionSlug": "youtube-best-general-3", "question": "IT 기기 리뷰 잘하는 유튜브 채널 추천해 줘", "maxAgeDays": 730, "today": false},
+  {"slug": "money", "name": "재테크", "title": "재테크 유튜브 채널", "questionSlug": "creators-best-general-2", "question": "재테크 공부하기 좋은 유튜버 추천해 줘", "maxAgeDays": 180, "today": false}
 ]

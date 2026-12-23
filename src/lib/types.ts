@@ -3,6 +3,8 @@ import type { Video } from './rules.ts';
 export interface Channel { id: string; slug: string; name: string; genre: string; genrankNames: string[]; excluded?: string }
 export interface Genre {
   slug: string; name: string; title: string; questionSlug: string; question: string; maxAgeDays: number | null;
+  /** 오늘의 한 편으로 고를 장르인지 */
+  today: boolean;
 }
 /** 최근 주에 답한 AI 수(total), 답에 나온 곳 수(places), 모든 AI가 꼽은 채널 이름(all) */
 export interface Agree { total: number; places: number; all: string[] }

@@ -39,7 +39,7 @@ const BROKEN = /지 못(?:해|했)|수 없어요\. 나중에|못 틀어요|다�
 const TODAY = /<section id="today".*?<\/section>/s;
 
 /** 공개해도 되는지 본다. 문제 목록을 돌려주며, 비어 있으면 통과다. purged는 보관 기한 때문에 영상 데이터를 지운 상태 */
-export function inspect(dir: string, genres: Pick<Genre, 'slug' | 'title' | 'questionSlug'>[], keys: string[], genrank: Pick<Genrank, 'genres'> | null, purged = false): string[] {
+export function inspect(dir: string, genres: Pick<Genre, 'slug' | 'title' | 'questionSlug' | 'today'>[], keys: string[], genrank: Pick<Genrank, 'genres'> | null, purged = false): string[] {
   const bad: string[] = [];
   for (const page of ['index.html', '404.html', ...genres.map((g) => `genre/${g.slug}/index.html`)]) {
     if (!existsSync(join(dir, page)) || !/<h1[\s>]/.test(readFileSync(join(dir, page), 'utf8'))) bad.push(`${page}이 없거나 비었어요`);
@@ -59,7 +59,7 @@ export function inspect(dir: string, genres: Pick<Genre, 'slug' | 'title' | 'que
     }
     const first = readFileSync(join(dir, 'index.html'), 'utf8').replace(/<script\b.*?<\/script>/gs, '');
     for (const g of genres) if (!first.includes(`href="https://www.genrank.com/ko-kr/q/${g.questionSlug}"`)) bad.push(`첫 화면에 ${g.slug}의 GenRank 질문 링크가 없어요`);
-    bad.push(...checkToday(dir, first));
+    bad.push(...checkToday(dir, first, genres));
     // 화면의 숫자와 밥알 수가 데이터와 같은지 본다
     const counted = genres.flatMap((g) => { const c = genrank?.genres[g.slug]; return c?.agree ? [{ ...g, ...c }] : []; });
     if (counted.length < genres.length) bad.push('data/genrank.json에 답 편수나 나온 곳 수가 없어요');
@@ -84,10 +84,10 @@ export function inspect(dir: string, genres: Pick<Genre, 'slug' | 'title' | 'que
   return bad;
 }
 
-/** 20분 칸이 하나라도 열려 있으면 오늘의 한 편이 있어야 하고, 목록에 있는 영상이어야 한다 */
-function checkToday(dir: string, first: string): string[] {
+/** 오늘의 한 편에 쓰는 장르 중 20분 칸이 하나라도 열려 있으면 오늘의 한 편이 있어야 하고, 그 장르 목록에 있는 영상이어야 한다 */
+function checkToday(dir: string, first: string, genres: Pick<Genre, 'slug' | 'today'>[]): string[] {
   const html = TODAY.exec(first)?.[0];
-  const lists = existsSync(join(dir, 'videos')) ? readdirSync(join(dir, 'videos')).filter((f) => f.endsWith(`-${TODAY_TIME}.json`)) : [];
+  const lists = genres.filter((g) => g.today).map((g) => `${g.slug}-${TODAY_TIME}.json`).filter((f) => existsSync(join(dir, 'videos', f)));
   const read = (f: string) => JSON.parse(readFileSync(join(dir, 'videos', f), 'utf8')) as Video[];
   if (!html) return lists.some((f) => !closedReason(read(f))) ? ['첫 화면에 오늘의 한 편이 없어요'] : [];
   const [, mood, id] = /href="[^"]*[?;&]mood=([\w-]+)[^"]*[;&]v=([\w-]{11})"/.exec(html) ?? [];

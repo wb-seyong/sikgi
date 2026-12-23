@@ -490,12 +490,17 @@ try {
         .filter((e) => e.getBoundingClientRect().height < 43.9).map((e) => `${e.textContent!.trim()} ${e.getBoundingClientRect().height}`));
       const cut = () => p.evaluate(() => [...document.querySelectorAll<HTMLElement>('h1, h2, h3, p, a, button, li, span')]
         .filter((e) => e.offsetParent && (e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0 || e.getBoundingClientRect().right > innerWidth + 1)).map((e) => e.textContent!.trim().slice(0, 30)));
-      for (const [path, name] of [['', '첫화면'], ['genre/travel/', '장르'], ['channel/shortbox/', '채널'], ['about/', '소개']]) {
+      const aligned = async (body: string) => {
+        const [a, b] = await Promise.all([body, '.footer a'].map(async (s) => (await p.locator(s).first().boundingBox())!.x));
+        assert.ok(Math.abs(a - b) < 1, `꼬리말 왼쪽 끝이 ${b}인데 본문(${body})은 ${a}예요`);
+      };
+      for (const [path, name] of [['', '첫화면'], ['genre/travel/', '장르'], ['channel/shortbox/', '채널'], ['about/', '소개'], ['privacy/', '개인정보'], ['terms/', '이용안내']]) {
         await p.goto(URL_ + path);
         await p.evaluate(() => document.fonts.ready);
         await noOverflow(p);
         assert.deepEqual(await small(), [], path);
         assert.deepEqual(await cut(), [], path);
+        await aligned(path ? '.body h2' : '#today h2');
         await p.screenshot({ path: `screenshots/50-${name}-${width}.png`, fullPage: true });
       }
       await p.goto(URL_);
@@ -503,6 +508,7 @@ try {
       await picked(p);
       await noOverflow(p);
       assert.deepEqual(await small(), [], '영상');
+      if (width >= 900) await aligned('.player');
       await p.screenshot({ path: `screenshots/50-영상-${width}.png`, fullPage: true });
     }, width < 800 ? { viewport: { width, height: 844 }, deviceScaleFactor: 1 } : { ...PC, isMobile: false, hasTouch: false })),
 

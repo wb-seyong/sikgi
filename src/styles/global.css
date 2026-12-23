@@ -197,6 +197,8 @@ dialog .second { border: 2px solid var(--ink); }
 .prose li + li { margin-top: 6px; }
 
 .footer { max-width: 1200px; margin: 0 auto; padding: 20px 20px 32px; font-size: .875rem; color: var(--ink-sub); }
+/* 꼬리말 왼쪽 끝을 본문과 맞춘다. 영상 화면은 플레이어와 같은 1200px 그대로 둔다 */
+body:has(.narrow) .footer { max-width: 720px; }
 .footer nav { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .footer a { display: inline-flex; align-items: center; min-height: 44px; }
 
@@ -220,7 +222,7 @@ dialog .second { border: 2px solid var(--ink); }
   .bowl { width: 340px; }
   #pick .mood { min-height: 84px; }
 
-  .today, .where { max-width: 1064px; }
+  .today, .where, body:has(#pick:not([hidden])) .footer { max-width: 1064px; }
   .today { gap: 64px; padding-block: 36px; }
   .today h2 { font-size: 2rem; }
   .today h3 { font-size: 1.5rem; }
