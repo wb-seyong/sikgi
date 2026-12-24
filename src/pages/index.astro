@@ -4,9 +4,11 @@ import Bowl from '../components/Bowl.astro';
 import EmptyBowl from '../components/EmptyBowl.astro';
 import Controls from '../components/Controls.astro';
 import Grains from '../components/Grains.astro';
+import MealBowl from '../components/MealBowl.astro';
 import { agreeCount, agreeNames, agreeText, agreeTitle, leastAgreed, lengthTitle, sum, totalText } from '../lib/answers.ts';
 import { builtAt, client, collectedAt, genres, today, weekLabel } from '../lib/data.ts';
 import { link, videoLink } from '../lib/link.ts';
+import { KINDS, PAPER, SOURCE, outOf100 } from '../lib/meal.ts';
 import { lengthText } from '../lib/pick.ts';
 import { EXPIRED, dateText, listText } from '../lib/text.ts';
 import { TODAY_TIME } from '../lib/today.ts';
@@ -23,7 +25,7 @@ const listed = collectedAt ? listText(Date.parse(collectedAt)) : '';
   <main id="app" data-base={link()}>
     <section id="pick" class="screen seeds">
       <div class="wrap">
-        <p class="logo">식기전에</p>
+        <div class="pick-top"><p class="logo">식기전에</p><p class="note" data-last-meal hidden></p></div>
         <div class="back" data-back hidden>
           <button type="button" data-act="open-later" hidden><small data-text="later"></small><span data-later-length></span></button>
           <button type="button" data-act="open-last" hidden><small data-text="last"></small><span data-last-name></span></button>
@@ -69,6 +71,21 @@ const listed = collectedAt ? listText(Date.parse(collectedAt)) : '';
         </div>
       </section>
     )}
+
+    <section id="how-long" aria-labelledby="how-long-title">
+      <div class="wrap how-long">
+        <div>
+          <h2 id="how-long-title">내 한 끼는 몇 분일까요?</h2>
+          <p>영상을 보다가 다 먹으면 "잘 먹었습니다"를 누르세요. 몇 분 걸렸는지 알려드리고, 카드로 보낼 수 있어요.</p>
+        </div>
+        <div>
+          <ul class="kinds" role="list">
+            {KINDS.map((k) => <li><h3>{k.name}</h3> <span>{k.range}</span> <b>{outOf100(k)}</b></li>)}
+          </ul>
+          <p class="sub">{SOURCE} <a href={PAPER}>논문 보기</a></p>
+        </div>
+      </div>
+    </section>
 
     <section id="where" aria-labelledby="where-title">
       <div class="wrap where">
@@ -130,8 +147,9 @@ const listed = collectedAt ? listText(Date.parse(collectedAt)) : '';
             <div class="length" aria-hidden="true"><div data-bar></div></div>
             <p class="length-text"><b data-length></b><span data-ends></span></p>
           </div>
+          <button type="button" class="main" data-act="finish">잘 먹었습니다</button>
           <div class="next">
-            <button type="button" class="main" data-act="next">다른 거</button>
+            <button type="button" class="second" data-act="next">다른 거</button>
             <button type="button" class="second" data-act="later">이따 볼래요</button>
           </div>
           <p class="share-note" role="status" data-later-note></p>
@@ -164,6 +182,31 @@ const listed = collectedAt ? listText(Date.parse(collectedAt)) : '';
         </div>
       </div>
     </section>
+
+    <section id="meal" class="screen seeds" hidden>
+      <div class="wrap meal">
+        <p class="logo">식기전에</p>
+        <h2 tabindex="-1"><span data-text="meal-title"></span> <br /><span data-meal-took></span></h2>
+        <MealBowl />
+        <div class="meal-kind"><h3 data-meal-name></h3><p data-meal-compare></p></div>
+        <div class="meal-actions">
+          <button type="button" class="main" data-act="meal-send" data-text="meal-send"></button>
+          <button type="button" class="second" data-act="meal-save" data-text="meal-save"></button>
+          <p class="note share-note" role="status" data-meal-note></p>
+          <button type="button" class="second" data-act="home" data-text="meal-home"></button>
+        </div>
+        <p class="note meal-next" data-meal-next data-text="meal-next"></p>
+        <p class="note meal-source">{SOURCE} <a href={PAPER}>논문 보기</a></p>
+      </div>
+    </section>
+
+    <dialog id="confirm-early" aria-labelledby="early-title">
+      <form method="dialog">
+        <h2 id="early-title" data-text="early-title"></h2>
+        <button class="main" value="done" data-text="early-yes"></button>
+        <button class="second" value="cancel" data-text="early-no" autofocus></button>
+      </form>
+    </dialog>
 
     <dialog id="confirm-clear" aria-labelledby="clear-title">
       <h2 id="clear-title" data-text="clear-title"></h2>

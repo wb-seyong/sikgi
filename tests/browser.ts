@@ -518,6 +518,232 @@ try {
       await shot(p, '41-목록-지움-390');
     })),
 
+    check('잘 먹었습니다: 다른 거를 눌러도 이어서 재고, 새로고침과 뒤로 가기가 되고, 다음 끼니의 시간을 골라둔다', async (p) => {
+      type W = { playing: () => void };
+      const from = Date.now();
+      const after = (min: number) => p.clock.setFixedTime(from + min * 60_000);
+      const done = () => p.locator('[data-act="finish"]').click();
+      const took = async () => { await p.locator('#meal').waitFor(); return (await p.locator('#meal h2').textContent())!.replace(/\s+/g, ' '); };
+      await after(0);
+      await p.goto(URL_);
+      assert.equal(await p.locator('[data-last-meal]').isVisible(), false, '처음 온 사람에게 보여요');
+      await mood(p, '웃긴 거');
+      await picked(p);
+      await p.waitForFunction(() => !!(window as unknown as W).playing);
+      await after(2); // 재생하기 전의 2분은 세지 않는다
+      await p.evaluate(() => (window as unknown as W).playing());
+      await after(6);
+      await p.locator('[data-act="next"]').click();
+      await picked(p);
+      await after(8);
+      await p.reload();
+      await picked(p);
+      await after(15);
+      assert.doesNotMatch((await p.locator('#result').innerText()), /재는 중|걸렸/);
+      await done();
+      assert.equal(await took(), '오늘 한 끼는 13분 걸렸어요');
+      assert.equal(await p.locator('iframe').count(), 0, '영상이 멈추지 않았어요');
+      assert.equal(await p.locator('.meal-kind').innerText().then((t) => t.replace(/\s+/g, ' ')), '냠냠 한 끼 10~15분에 먹는 사람은 100명 중 36명쯤이에요');
+      assert.ok(await p.getByText('다음 끼니엔 이 시간에 맞춰 골라드려요').isVisible());
+      assert.equal(await p.evaluate(() => document.activeElement!.tagName), 'H2');
+      assert.equal(p.url(), URL_);
+      await p.reload();
+      assert.equal(await took(), '오늘 한 끼는 13분 걸렸어요');
+      // 잘못 눌렀으면 돌아가서 이어서 잰다
+      await p.goBack();
+      await picked(p);
+      await after(24);
+      await done();
+      assert.equal(await took(), '오늘 한 끼는 22분 걸렸어요');
+      await p.getByRole('button', { name: '처음으로' }).click();
+      await p.locator('#pick').waitFor();
+      const ready = async () => {
+        assert.equal(await p.locator('[data-last-meal]').textContent(), '지난 한 끼 22분');
+        assert.equal(await p.locator('#pick [data-time="30"]').getAttribute('aria-pressed'), 'true');
+        const box = (await p.locator('#pick .mood').last().boundingBox())!;
+        assert.ok(box.y + box.height <= 844, '기분 버튼이 한 화면을 넘어요');
+      };
+      await ready();
+      await enter(p);
+      await ready();
+      await shot(p, '61-지난-한-끼-390');
+      // 새 영상을 고르면 새 끼니다. 3분이 안 되면 다음 끼니에 쓰지 않는다
+      await mood(p, '여행');
+      await picked(p);
+      await after(26);
+      await done();
+      await p.getByRole('button', { name: '네, 다 먹었어요' }).click();
+      assert.equal(await took(), '오늘 한 끼는 2분 걸렸어요');
+      assert.equal(await p.locator('[data-meal-next]').isVisible(), false);
+      assert.equal(await p.evaluate(() => localStorage.getItem('sikgi:last-meal')), '22');
+    }),
+
+    check('3분이 안 됐으면 묻고, 아직이면 보던 영상을 이어 튼다', async (p) => {
+      type W = { playing: () => void; state: () => number };
+      const from = Date.now();
+      await p.clock.setFixedTime(from);
+      await p.goto(URL_);
+      await mood(p, '여행');
+      await picked(p);
+      await p.waitForFunction(() => !!(window as unknown as W).playing);
+      await p.evaluate(() => (window as unknown as W).playing());
+      const state = () => p.evaluate(() => (window as unknown as W).state());
+      const finish = p.locator('[data-act="finish"]');
+      await p.clock.setFixedTime(from + 3 * 60_000 - 1);
+      const box = p.locator('#confirm-early');
+      for (const close of [() => p.getByRole('button', { name: '아직 먹는 중이에요' }).click(), () => p.keyboard.press('Escape'), () => p.mouse.click(5, 5)]) {
+        await finish.click();
+        await box.getByText('벌써 다 드셨어요?').waitFor();
+        assert.equal(await p.evaluate(() => document.activeElement!.textContent), '아직 먹는 중이에요');
+        assert.equal(await state(), 2, '영상이 멈추지 않았어요');
+        await close();
+        await box.waitFor({ state: 'hidden' });
+        await p.waitForFunction(() => (window as unknown as W).state() === 1);
+        assert.ok(await p.locator('#result').isVisible());
+      }
+      await p.clock.setFixedTime(from + 3 * 60_000);
+      await finish.click();
+      await p.getByText('3분 걸렸어요').waitFor();
+      assert.equal(await box.isVisible(), false);
+    }),
+
+    check('떠난 지 1시간이나 시작한 지 2시간이 넘으면 새로 재고, 저장값이 깨져도 이어진다', async (p) => {
+      const from = Date.now();
+      const after = (min: number) => p.clock.setFixedTime(from + min * 60_000);
+      const back = () => p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      const finish = () => p.locator('[data-act="finish"]').click();
+      await after(0);
+      await p.goto(URL_);
+      await mood(p, '웃긴 거');
+      await picked(p);
+      await after(60);
+      await back();
+      await after(121);
+      await finish();
+      await p.getByText('시간을 처음부터 다시 재요').waitFor();
+      await after(127);
+      await finish();
+      await p.getByText('6분 걸렸어요').waitFor();
+      await p.goBack();
+      await picked(p);
+      await after(189);
+      await back(); // 떠난 지 1시간 넘게 지나 돌아왔다
+      await after(196);
+      await finish();
+      await p.getByText('7분 걸렸어요').waitFor();
+      for (const bad of ['{', '7', '{"shown":"x"}', JSON.stringify({ shown: from + 1e9, played: null, seen: from + 1e9, done: false })]) {
+        await enter(p);
+        await p.evaluate((x) => { localStorage.setItem('sikgi:meal', x); localStorage.setItem('sikgi:last-meal', x === '7' ? '99' : x); }, bad);
+        await enter(p);
+        assert.equal(await p.locator('[data-last-meal]').isVisible(), false);
+        assert.equal(await p.locator('#pick [data-time="20"]').getAttribute('aria-pressed'), 'true');
+        await mood(p, '웃긴 거');
+        await picked(p);
+        await finish();
+        await p.getByText('벌써 다 드셨어요?').waitFor();
+      }
+    }),
+
+    check('저장이 막힌 브라우저에서도 그 방문 동안 잰다', async (p) => {
+      await p.addInitScript(() => Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('막힘', 'SecurityError'); } }));
+      const from = Date.now();
+      await p.clock.setFixedTime(from);
+      await p.goto(URL_);
+      await mood(p, '웃긴 거');
+      await picked(p);
+      await p.clock.setFixedTime(from + 9 * 60_000);
+      await p.locator('[data-act="finish"]').click();
+      await p.getByText('9분 걸렸어요').waitFor();
+      assert.equal(await p.locator('[data-meal-next]').isVisible(), false, '저장하지 못했는데 다음 끼니를 약속해요');
+    }),
+
+    check('한 끼 카드는 공유 창으로 보내고, 취소하면 조용히 끝난다 (휴대폰)', async (p) => {
+      type W = { sent: { text?: string; url?: string; files?: { name: string; type: string; size: number }[] }[]; mode: string };
+      await p.addInitScript(() => {
+        const w = window as unknown as W;
+        w.sent = [];
+        Object.assign(navigator, {
+          canShare: () => w.mode !== 'nofile',
+          share: async (d: ShareData) => {
+            if (w.mode === 'cancel') throw new DOMException('취소', 'AbortError');
+            w.sent.push({ text: d.text, url: d.url, files: d.files?.map((f) => ({ name: f.name, type: f.type, size: f.size })) });
+          },
+        });
+      });
+      const from = Date.now();
+      await p.clock.setFixedTime(from);
+      await p.goto(URL_);
+      await mood(p, '웃긴 거');
+      await picked(p);
+      await p.clock.setFixedTime(from + 13 * 60_000);
+      await p.locator('[data-act="finish"]').click();
+      const send = p.getByRole('button', { name: '내 한 끼 카드 보내기' });
+      const save = p.getByRole('button', { name: '카드 이미지 저장' });
+      await send.click();
+      await p.waitForFunction(() => (window as unknown as W).sent.length === 1);
+      await save.click();
+      await p.waitForFunction(() => (window as unknown as W).sent.length === 2);
+      const [a, b] = await p.evaluate(() => (window as unknown as W).sent);
+      assert.deepEqual([a.text, a.url], ['내 한 끼는 13분, 냠냠 한 끼예요. 너는 몇 분?', `${URL_}meal/13/`]);
+      assert.deepEqual([b.files![0].name, b.files![0].type], ['식기전에-한끼-13분.png', 'image/png']);
+      assert.ok(b.files![0].size > 10_000);
+      await p.evaluate(() => { (window as unknown as W).mode = 'cancel'; });
+      for (const button of [send, save]) { await button.click(); await sleep(200); assert.equal(await p.locator('[data-meal-note]').textContent(), ''); assert.ok(await button.isEnabled()); }
+      // 파일을 보낼 수 없는 휴대폰은 내려받는다
+      await p.evaluate(() => { (window as unknown as W).mode = 'nofile'; });
+      const [file] = await Promise.all([p.waitForEvent('download'), save.click()]);
+      assert.equal(file.suggestedFilename(), '식기전에-한끼-13분.png');
+    }),
+
+    check('한 끼 카드는 공유 창이 없으면 주소를 복사하고, 그림을 내려받는다 (PC)', async (p) => {
+      await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+      await p.addInitScript(() => Object.defineProperty(navigator, 'share', { value: undefined }));
+      await p.route('**/card/*.png', (r) => r.abort());
+      const from = Date.now();
+      await p.clock.setFixedTime(from);
+      await p.goto(URL_);
+      await mood(p, '웃긴 거');
+      await picked(p);
+      await p.clock.setFixedTime(from + 30 * 60_000);
+      await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); // 화면을 계속 보고 있다
+      await p.clock.setFixedTime(from + 61 * 60_000);
+      await p.locator('[data-act="finish"]').click();
+      await p.getByText('60분 넘게 걸렸어요').waitFor();
+      await p.getByRole('button', { name: '내 한 끼 카드 보내기' }).click();
+      await p.getByText('주소를 복사했어요').waitFor();
+      assert.equal(await p.evaluate(() => navigator.clipboard.readText()), `${URL_}meal/60-plus/`);
+      const save = p.getByRole('button', { name: '카드 이미지 저장' });
+      await save.click();
+      await p.getByText('카드 이미지를 받지 못했어요').waitFor();
+      await p.unroute('**/card/*.png');
+      const [file] = await Promise.all([p.waitForEvent('download'), save.click()]);
+      assert.equal(file.suggestedFilename(), '식기전에-한끼-60분-넘게.png');
+      await p.getByText('카드 이미지를 내려받았어요').waitFor();
+    }, { ...PC, isMobile: false, hasTouch: false }),
+
+    check('공유 주소는 자바스크립트 없이 읽히고, 그림이 있고, 고르기로 이어진다', async (p) => {
+      for (const [slug, text] of [['1', '1분'], ['13', '13분'], ['60', '60분'], ['60-plus', '60분 넘게']]) {
+        await p.goto(`${URL_}meal/${slug}/`);
+        assert.equal(await p.title(), `친구의 한 끼는 ${text}, 나는 몇 분일까요?`);
+        assert.equal(await p.locator('meta[name="robots"]').getAttribute('content'), 'noindex');
+        const image = new URL((await p.locator('meta[property="og:image"]').getAttribute('content'))!);
+        assert.equal(image.pathname, `/sikgi/og/meal-${slug}.png`);
+        for (const path of [image.pathname, `/sikgi/card/${slug}.png`]) {
+          const res = await p.request.get(new URL(path, URL_).href);
+          assert.deepEqual([res.status(), res.headers()['content-type']], [200, 'image/png'], path);
+        }
+      }
+      assert.ok(!(await (await p.request.get(`${URL_}sitemap.xml`)).text()).includes('/meal/'));
+      assert.equal((await p.goto(`${URL_}meal/61/`))!.status(), 404);
+      await p.goto(`${URL_}meal/13/`);
+      await p.getByRole('link', { name: '밥 먹을 때 볼 영상 고르기' }).click();
+      await p.locator('#pick').waitFor();
+      assert.equal(p.url(), URL_);
+      // 첫 화면의 한 끼 구역도 자바스크립트 없이 읽힌다
+      assert.match((await p.locator('#how-long').innerText()).replace(/\s+/g, ' '), /내 한 끼는 몇 분일까요\?.*후루룩 한 끼 5분 미만 100명 중 9명쯤.*느긋한 한 끼 15분 이상 100명 중 11명쯤.*9,791명의 답/);
+      assert.equal(await p.locator('#meal').isVisible(), false);
+    }, { javaScriptEnabled: false }),
+
     ...[360, 390, 768, 1280].map((width) => check(`${width}px에서 넘치거나 잘리지 않고, 누르는 곳은 44px 이상이다`, async (p) => {
       const small = () => p.evaluate(() => [...document.querySelectorAll<HTMLElement>('a, button')]
         .filter((e) => e.offsetParent && !(getComputedStyle(e).display === 'inline')) // 문장 속 링크는 뺀다
@@ -528,13 +754,14 @@ try {
         const [a, b] = await Promise.all([body, '.footer a'].map(async (s) => (await p.locator(s).first().boundingBox())!.x));
         assert.ok(Math.abs(a - b) < 1, `꼬리말 왼쪽 끝이 ${b}인데 본문(${body})은 ${a}예요`);
       };
-      for (const [path, name] of [['', '첫화면'], ['genre/travel/', '장르'], ['channel/shortbox/', '채널'], ['about/', '소개'], ['privacy/', '개인정보'], ['terms/', '이용안내']]) {
+      for (const [path, name] of [['', '첫화면'], ['genre/travel/', '장르'], ['channel/shortbox/', '채널'], ['about/', '소개'], ['privacy/', '개인정보'], ['terms/', '이용안내'], ['meal/13/', '초대'], ['meal/60-plus/', '초대-60분-넘게']]) {
         await p.goto(URL_ + path);
         await p.evaluate(() => document.fonts.ready);
         await noOverflow(p);
         assert.deepEqual(await small(), [], path);
         assert.deepEqual(await cut(), [], path);
-        await aligned(path ? '.body h2' : '#today h2');
+        await aligned(path.startsWith('meal/') ? '.logo' : path ? '.body h2' : '#today h2');
+        if (!path) await aligned('#how-long h2');
         await p.screenshot({ path: `screenshots/50-${name}-${width}.png`, fullPage: true });
       }
       await p.goto(URL_);
@@ -544,6 +771,20 @@ try {
       assert.deepEqual(await small(), [], '영상');
       if (width >= 900) await aligned('.player');
       await p.screenshot({ path: `screenshots/50-영상-${width}.png`, fullPage: true });
+      const from = Date.now();
+      for (const [min, name] of [[13, '결과'], [70, '결과-60분-넘게']] as const) {
+        await p.clock.setFixedTime(from + min * 60_000);
+        await p.locator('[data-act="finish"]').click();
+        await p.locator('#meal').waitFor();
+        await noOverflow(p);
+        assert.deepEqual(await small(), [], name);
+        assert.deepEqual(await cut(), [], name);
+        await aligned('#meal .logo');
+        await sleep(400);
+        await p.screenshot({ path: `screenshots/50-${name}-${width}.png`, fullPage: true });
+        await p.goBack();
+        await picked(p);
+      }
     }, width < 800 ? { viewport: { width, height: 844 }, deviceScaleFactor: 1 } : { ...PC, isMobile: false, hasTouch: false })),
 
     ...[[390, PHONE], [1280, { ...PC, isMobile: false, hasTouch: false }]].map(([w, opt]) =>

@@ -1,6 +1,7 @@
 import type { ClientData } from '../lib/data.ts';
 import { endsText, lengthText, pickVideo, shuffle } from '../lib/pick.ts';
 import { DAY, KEEP_DAYS, SLOTS, STALE_HOURS, type Time, type Video } from '../lib/rules.ts';
+import { EARLY, MealTimer, OVER, bigText, compareText, isMinute, kindOf, mealDash, mealSlug, minuteOf, minuteText, readLastMeal, shareText, slotFor } from '../lib/meal.ts';
 import { Saved, readLast, readLater, type Later } from '../lib/saved.ts';
 import { Seen } from '../lib/seen.ts';
 import { CHOOSING, EXPIRED, TEXT, listText, oldAnswersText, staleText } from '../lib/text.ts';
@@ -9,8 +10,10 @@ import { Player } from './player.ts';
 /** 브라우저 기록 한 칸. 주소는 그대로 두고 이 값만 바꾼다. want는 공유받은 영상 ID */
 type View =
   | { screen: 'pick' }
-  | { screen: 'result' | 'done'; time: Time; mood: string; channel?: string; genre?: string; video?: Video; fromPick?: boolean; want?: string };
-type Choice = Exclude<View, { screen: 'pick' }>;
+  | { screen: 'result' | 'done'; time: Time; mood: string; channel?: string; genre?: string; video?: Video; fromPick?: boolean; want?: string }
+  /** 다 먹고 난 결과. kept는 다음 끼니에 쓰려고 저장했는지 */
+  | { screen: 'meal'; min: number; kept: boolean };
+type Choice = Extract<View, { time: Time }>;
 
 const data = JSON.parse(document.getElementById('data')!.textContent!) as ClientData;
 const app = document.getElementById('app')!;
@@ -21,6 +24,10 @@ const $$ = <T extends HTMLElement = HTMLElement>(sel: string) => [...app.querySe
 const seen = new Seen();
 const later = new Saved('sikgi:later', readLater);
 const last = new Saved('sikgi:last', readLast);
+const lastMeal = new Saved('sikgi:last-meal', readLastMeal);
+const meal = new MealTimer();
+/** 처음에 골라둘 시간. 지난 한 끼가 없으면 20분 */
+const firstTime = (): Time => { const min = lastMeal.get(); return min ? slotFor(min) : 20; };
 const lists = new Map<string, Video[]>();
 const listedAt = data.collectedAt ? Date.parse(data.collectedAt) : 0;
 const checkedAt = data.checkedAt ? Date.parse(data.checkedAt) : 0;
@@ -29,7 +36,7 @@ let expired = Date.now() - listedAt >= KEEP_DAYS * DAY; // 받은 목록이 비�
 const pageTitle = document.title;
 
 let view: View = { screen: 'pick' };
-let time: Time = 20;
+let time: Time = firstTime();
 let turn = 0; // 화면이 바뀔 때마다 올려, 늦게 온 응답이 새 화면을 덮지 않게 한다
 let fails = 0;
 let failTimer = 0;
@@ -64,6 +71,9 @@ function drawBack() {
   const again = before && isOpen(before.time, before.mood) ? before : null;
   const box = $('[data-back]');
   box.hidden = !saved && !again;
+  const min = lastMeal.get();
+  $('[data-last-meal]').hidden = !min;
+  $('[data-last-meal]').textContent = min ? `지난 한 끼 ${minuteText(min)}` : '';
   $('#pick').classList.toggle('returning', !box.hidden);
   $('[data-act="open-later"]').hidden = !saved;
   $('[data-act="open-last"]').hidden = !again;
@@ -95,7 +105,7 @@ function drawControls() {
     el.textContent = el.hidden ? '' : oldAnswersText(data.weekLabel);
   }
 
-  const mood = view.screen === 'pick' ? null : view.mood;
+  const mood = 'mood' in view ? view.mood : null;
   for (const b of $$<HTMLButtonElement>('[data-time]')) {
     const t = Number(b.dataset.time) as Time;
     b.setAttribute('aria-pressed', String(t === time));
@@ -120,7 +130,7 @@ function drawVideo(v: Choice) {
   $('[data-wait]').hidden = false;
   $('[data-wait]').textContent = CHOOSING;
   for (const sel of ['[data-video]', '[data-source]', '.open']) $(sel).style.visibility = video ? '' : 'hidden';
-  $<HTMLButtonElement>('[data-act="next"]').disabled = !video;
+  for (const act of ['next', 'finish']) $<HTMLButtonElement>(`[data-act="${act}"]`).disabled = !video;
   if (!video || !genre) return;
   const g = genreOf(genre)!;
   const c = data.channels[video.channel];
@@ -138,6 +148,24 @@ function drawVideo(v: Choice) {
   $<HTMLAnchorElement>('[data-genrank]').href = g.genrankUrl;
 }
 
+function drawMeal({ min, kept }: Extract<View, { screen: 'meal' }>) {
+  const kind = kindOf(min);
+  const [big, unit] = bigText(min);
+  fill($('#meal'));
+  $('[data-meal-took]').textContent = `${minuteText(min)} 걸렸어요`;
+  $('#meal [data-meal-dash]').setAttribute('stroke-dasharray', mealDash(min));
+  $('.meal-bowl').classList.toggle('over', min === OVER);
+  $('[data-meal-big]').textContent = big;
+  $('[data-meal-unit]').textContent = unit;
+  $('[data-meal-name]').textContent = kind.name;
+  $('[data-meal-compare]').textContent = compareText(kind).join(' ');
+  $('[data-meal-note]').textContent = '';
+  $('[data-meal-next]').hidden = !kept;
+  // 공유 창은 누른 직후에만 열 수 있어서 카드를 미리 받아 둔다
+  card = getCard(min);
+  card.catch(() => {});
+}
+
 const otherTime = (v: Choice): Time | undefined => {
   const open = SLOTS.map((s) => s.time).filter((t) => t !== v.time && isOpen(t, v.mood));
   return open.sort((a, b) => Math.abs(a - v.time) - Math.abs(b - v.time) || b - a)[0];
@@ -145,12 +173,13 @@ const otherTime = (v: Choice): Time | undefined => {
 
 function draw(next: View, focus = true) {
   if (swapBox.open) swapBox.close(); // 뒤에서 영상이 바뀌면 물어본 내용이 맞지 않는다
+  if (earlyBox.open && next.screen !== 'result') earlyBox.close();
   const changed = view.screen !== next.screen;
   view = next;
   clearTimeout(failTimer);
-  if (next.screen !== 'pick') time = next.time;
-  for (const s of ['pick', 'result', 'done']) document.getElementById(s)!.hidden = s !== next.screen;
-  document.getElementById('where')!.hidden = next.screen !== 'pick';
+  if ('time' in next) time = next.time;
+  for (const s of ['pick', 'result', 'done', 'meal']) document.getElementById(s)!.hidden = s !== next.screen;
+  for (const s of ['where', 'how-long']) document.getElementById(s)!.hidden = next.screen !== 'pick';
   const today = document.getElementById('today'); // 고를 영상이 없던 날에는 첫 HTML에 없다
   if (today) today.hidden = next.screen !== 'pick' || expired;
   document.body.dataset.screen = next.screen;
@@ -164,6 +193,7 @@ function draw(next: View, focus = true) {
     if (next.video) document.title = `${next.video.title} | 식기전에`;
     drawVideo(next);
   }
+  if (next.screen === 'meal') drawMeal(next);
   if (next.screen === 'done') {
     fill($('#done'));
     const label = `${slotOf(next.time).label}짜리는`;
@@ -231,6 +261,7 @@ async function choose(c: Condition, how: 'push' | 'replace') {
       const next: Choice = { ...now, want: undefined, genre, video };
       save(next, 'replace');
       draw(next);
+      meal.show(true);
       return void play(video.id, my);
     }
     const done: Choice = { ...now, screen: 'done' };
@@ -256,6 +287,7 @@ async function play(id: string, my: number) {
 
 /** first는 이 영상을 처음 틀었을 때만 참이다. 보던 중에 담은 것은 이어서 봐도 남긴다 */
 function onPlay(first: boolean) {
+  meal.play();
   fails = 0;
   say('');
   if (!first || view.screen !== 'result' || !view.video || later.get()?.id !== view.video.id) return;
@@ -280,11 +312,13 @@ function restore(v: View | null, focus: boolean) {
   turn++;
   fails = 0;
   say('');
-  if (!v || v.screen === 'pick' || !isOpen(v.time, v.mood) || (v.channel && !data.channels[v.channel])) return draw({ screen: 'pick' }, focus);
+  if (v?.screen === 'meal' && isMinute(v.min)) return draw({ ...v, kept: v.kept === true }, focus);
+  if (!v || !('time' in v) || !isOpen(v.time, v.mood) || (v.channel && !data.channels[v.channel])) return draw({ screen: 'pick' }, focus);
   if (v.screen === 'result') {
     // 새 데이터에서 빠진 채널이거나, 다 고르기 전에 나갔던 화면이면 다시 고른다
     if (!v.video || !data.channels[v.video.channel]) return void choose(v, 'replace');
     draw(v, focus);
+    meal.show();
     return void play(v.video.id, turn);
   }
   draw(v, focus);
@@ -339,16 +373,19 @@ async function share() {
   if (view.screen !== 'result' || !view.video || !view.genre) return;
   const { video, genre, time: t } = view;
   const url = new URL(`${base}?${new URLSearchParams({ time: String(t), mood: genre, v: video.id })}`, location.origin).href;
-  const note = (text: string) => {
+  await send($('[data-act="share"]'), `${video.title} (${lengthText(video.sec)})`, url, (text) => {
     if (view.screen === 'result' && view.video?.id === video.id) $('[data-share-note]').textContent = text;
-  };
+  });
+}
+
+/** 보내기 창을 열고, 없으면 주소를 복사한다 */
+async function send(button: HTMLButtonElement, text: string, url: string, note: (text: string) => void) {
   note('');
-  const button = $<HTMLButtonElement>('[data-act="share"]');
   button.disabled = true; // 보내기 창이 떠 있는 동안 두 번 열리지 않게 한다
   try {
     if (navigator.share) {
       try {
-        return await navigator.share({ title: '식기전에', text: `${video.title} (${lengthText(video.sec)})`, url });
+        return await navigator.share({ title: '식기전에', text, url });
       } catch (e) {
         if ((e as Error).name === 'AbortError') return; // 사용자가 취소했다
       }
@@ -359,6 +396,88 @@ async function share() {
     note(`주소를 복사하지 못했어요. 이 주소를 직접 복사해 주세요: ${url}`);
   } finally { button.disabled = false; }
 }
+
+// ── 잘 먹었습니다 ────────────────────────
+
+let early = 0; // 확인창에서 묻고 있는 시간
+
+function finish(ms: number) {
+  const min = minuteOf(ms);
+  const kept = ms >= EARLY && lastMeal.set(min);
+  meal.finish();
+  turn++;
+  fails = 0;
+  say('');
+  const next: View = { screen: 'meal', min, kept };
+  save(next, 'push');
+  draw(next);
+}
+
+function askFinish() {
+  if (view.screen !== 'result' || !view.video) return;
+  const ms = meal.elapsed();
+  if (ms === null) {
+    meal.show();
+    return say('시작한 지 오래돼서 시간을 처음부터 다시 재요. 다 드시면 한 번 더 눌러주세요.');
+  }
+  if (ms >= EARLY) return finish(ms);
+  early = ms;
+  fill(earlyBox);
+  earlyBox.returnValue = '';
+  player.pause();
+  earlyBox.showModal();
+}
+
+let card: Promise<File>;
+async function getCard(min: number): Promise<File> {
+  const res = await fetch(`${base}card/${mealSlug(min)}.png`, { signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return new File([await res.blob()], `식기전에-한끼-${minuteText(min).replace(' ', '-')}.png`, { type: 'image/png' });
+}
+
+const mealNote = (min: number) => (text: string) => {
+  if (view.screen === 'meal' && view.min === min) $('[data-meal-note]').textContent = text;
+};
+
+async function sendMeal() {
+  if (view.screen !== 'meal') return;
+  const { min } = view;
+  await send($('[data-act="meal-send"]'), shareText(min), new URL(`${base}meal/${mealSlug(min)}/`, location.origin).href, mealNote(min));
+}
+
+/** 휴대폰에서 파일을 보낼 수 있으면 공유 창을 열고, 아니면 내려받는다 */
+async function saveCard() {
+  if (view.screen !== 'meal') return;
+  const { min } = view;
+  const note = mealNote(min);
+  const button = $<HTMLButtonElement>('[data-act="meal-save"]');
+  note('');
+  button.disabled = true;
+  try {
+    const file = await card.catch(() => (card = getCard(min)));
+    if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+      try { return await navigator.share({ files: [file] }); } catch (e) {
+        if ((e as Error).name === 'AbortError') return; // 사용자가 취소했다
+      }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = file.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+    note('카드 이미지를 내려받았어요');
+  } catch {
+    note('카드 이미지를 받지 못했어요. 인터넷 연결을 확인하고 다시 눌러주세요.');
+  } finally { button.disabled = false; }
+}
+
+// 화면을 본 때를 남긴다. 떠난 지 1시간이 넘어 돌아왔으면 보고 있던 영상부터 새로 잰다
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && view.screen === 'result' && view.video) meal.show();
+  else meal.touch();
+});
+addEventListener('pagehide', () => { if (!document.hidden) meal.touch(); });
+setInterval(() => { if (!document.hidden) meal.touch(); }, 30_000);
 
 // ── 누르기 ──────────────────────────────
 
@@ -375,7 +494,15 @@ function pickNew(c: Condition, how: 'push' | 'replace' = 'replace') {
 }
 
 const actions: Record<string, () => void> = {
-  next: () => { if (view.screen !== 'pick') pickAgain(view); },
+  next: () => { if ('time' in view) pickAgain(view); },
+  finish: askFinish,
+  'meal-send': () => void sendMeal(),
+  'meal-save': () => void saveCard(),
+  home: () => {
+    time = firstTime();
+    save({ screen: 'pick' }, 'push');
+    restore({ screen: 'pick' }, true);
+  },
   retry: () => {
     if (view.screen !== 'result') return;
     say('');
@@ -384,7 +511,7 @@ const actions: Record<string, () => void> = {
   },
   repick: () => {
     // 고르기 화면에서 왔으면 뒤로 가기와 같게 한다
-    if (view.screen !== 'pick' && view.fromPick) return history.back();
+    if ('time' in view && view.fromPick) return history.back();
     save({ screen: 'pick' }, 'push');
     restore({ screen: 'pick' }, true);
   },
@@ -406,7 +533,7 @@ const actions: Record<string, () => void> = {
 
 const confirmBox = $<HTMLDialogElement>('#confirm-clear');
 confirmBox.addEventListener('close', () => {
-  if (confirmBox.returnValue !== 'clear' || view.screen === 'pick') return;
+  if (confirmBox.returnValue !== 'clear' || !('time' in view)) return;
   seen.clear();
   pickAgain(view);
 });
@@ -418,6 +545,13 @@ swapBox.addEventListener('close', () => {
   asked = null;
   if (swapBox.returnValue === 'swap' && next) keepLater(next);
   player.resume();
+});
+
+const earlyBox = $<HTMLDialogElement>('#confirm-early');
+earlyBox.addEventListener('click', (e) => { if (e.target === earlyBox) earlyBox.close(); }); // 창 밖을 눌렀다
+earlyBox.addEventListener('close', () => {
+  if (earlyBox.returnValue === 'done' && view.screen === 'result') finish(early);
+  else player.resume();
 });
 
 app.addEventListener('click', (e) => {

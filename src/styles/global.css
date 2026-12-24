@@ -46,7 +46,9 @@ a.logo { display: inline-flex; align-items: center; min-height: 44px; text-decor
 /* 고르기
    휴대폰: 그릇, 시간, 기분을 위에서 아래로 쌓아 기분 버튼까지 한 화면에 넣는다 / 900px부터: 왼쪽에 그릇과 시간, 오른쪽에 기분 */
 #pick .wrap { padding-block: 18px 24px; }
-#pick .logo { margin-bottom: 14px; }
+/* 지난 한 끼는 이름 옆 빈 자리에 넣어 아래 배치를 밀지 않는다 */
+.pick-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.pick-top .note { font-size: .9375rem; line-height: 1.2; }
 .back { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 12px; }
 .back button { min-height: 60px; padding: 6px 14px; border: 0; border-radius: 12px; background: var(--ink); color: var(--surface); text-align: left; }
 .back :is(small, span) { display: block; }
@@ -85,6 +87,18 @@ a.logo { display: inline-flex; align-items: center; min-height: 44px; text-decor
 .today .main { min-height: 56px; font-size: 1.375rem; }
 .today .main + .sub { margin-top: 10px; }
 .today [data-list] { display: block; }
+
+/* 내 한 끼는 몇 분일까요
+   휴대폰: 설명 아래 네 줄. 이름과 100명 중 몇 명을 양 끝에, 시간은 이름 아래에 / 900px부터: 왼쪽에 설명, 오른쪽에 네 줄 */
+.how-long { padding-block: 36px 8px; }
+.how-long h2 { font-size: 1.625rem; line-height: 1.25; }
+.how-long h2 + p { margin-top: 12px; }
+.kinds { margin: 18px 0 14px; padding: 0; border-bottom: 1px solid var(--line); list-style: none; }
+.kinds li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+.kinds h3 { font: 400 1.3125rem/1.25 var(--title); }
+.how-long .sub a, .meal-source a { white-space: nowrap; }
+.kinds span { grid-row: 2; color: var(--ink-sub); font-size: .9375rem; }
+.kinds b { grid-row: span 2; font-weight: 500; }
 
 /* 새로 찾은 사실
    휴대폰: 제목, 설명, 장르 7줄, 길이 상자를 한 줄로 쌓는다. 밥알은 너비에 맞춰 줄이 바뀐다
@@ -144,8 +158,9 @@ a.logo { display: inline-flex; align-items: center; min-height: 44px; text-decor
 .source { padding-top: 14px; border-top: 1px solid var(--line); font-size: .9375rem; }
 .source .sub { font-size: .875rem; }
 
-.next { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.35fr); gap: 8px; }
-.next .second { min-height: 60px; padding-inline: 6px; }
+.info > .main { min-height: 64px; font-size: 1.625rem; }
+.next { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.next .second { min-height: 52px; padding-inline: 6px; }
 .second:disabled { color: var(--ink-sub); }
 
 /* 다 봤을 때 */
@@ -155,15 +170,50 @@ a.logo { display: inline-flex; align-items: center; min-height: 44px; text-decor
 .done h2 { margin-top: 32px; font-size: 2rem; }
 .bowl-empty { width: 236px; height: 236px; align-self: center; margin-top: auto; }
 .done-actions { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 420px; margin: auto auto 0; padding-top: 32px; }
+/* 다 먹고 난 결과와 카드를 받은 사람의 화면. 휴대폰과 PC 모두 가운데 한 줄 */
+:is(.meal, .invite) { display: flex; flex-direction: column; min-height: 100svh; padding-block: 18px 24px; }
+:is(.meal h2, .invite h1) { align-self: center; margin-top: 18px; font-size: 2.125rem; text-align: center; }
+.meal-bowl { width: min(270px, 100%); margin-top: 18px; }
+.meal-bowl .bowl-text { font-size: 88px; }
+.meal-bowl .bowl-text small { font-size: 26px; }
+/* "분 넘게"는 넓어서 노른자 자국에 닿지 않게 줄이고 올린다 */
+.meal-bowl.over span { font-size: .87em; }
+.meal-bowl.over .bowl-text { padding-bottom: 11%; }
+.meal-bowl.over .bowl-text small { font-size: .27em; }
+.meal-kind { width: 100%; max-width: 420px; margin: 16px auto 0; padding: 14px 16px; border-radius: 12px; background: var(--surface); text-align: center; }
+.meal-kind h3 { font: 400 1.5rem/1.25 var(--title); }
+.meal-kind p { margin-top: 4px; font-size: .9375rem; }
+.meal-actions { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 420px; margin: 14px auto 0; }
+.meal-actions .second { border: 2px solid var(--ink); }
+.meal-actions .note { align-self: center; padding: 0 6px; font-size: .9375rem; }
+.meal-next { align-self: center; margin-top: 10px; padding: 0 6px; font-size: .9375rem; text-align: center; }
+.meal-source { margin: auto auto 0; padding: 20px 6px 0; }
+.invite h1 { font-size: min(2.375rem, 8.2vw); } /* 가장 긴 "60분 넘게,"가 360px에서 한 줄에 들어간다 */
+.invite .logo { align-self: flex-start; }
+.two-bowls { position: relative; align-self: center; width: min(382px, 100%); aspect-ratio: 382 / 330; margin-top: 30px; }
+.two-bowls .bowl { position: absolute; width: 59%; margin: 0; }
+.two-bowls .meal-bowl { left: 0; top: 0; }
+.two-bowls .bowl:last-child { right: 0; bottom: 0; }
+.two-bowls .bowl-text { font-size: 74px; }
+.two-bowls .bowl-text small { font-size: 21px; }
+.two-bowls .over span { font-size: .72em; }
+.invite .note { align-self: center; margin-top: 18px; padding: 0 8px; font-size: 1rem; text-align: center; }
+.invite .note { margin-bottom: 28px; }
+.invite .main { max-width: 420px; min-height: 64px; margin: auto auto 0; font-size: 1.625rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .meal .meal-bowl { animation: set-down .35s ease-out; }
+  @keyframes set-down { from { opacity: 0; transform: translateY(-14px); } }
+}
 dialog { width: min(400px, calc(100% - 40px)); padding: 24px 20px; border: 0; border-radius: 14px; color: var(--ink); }
 dialog::backdrop { background: rgb(46 23 9 / .6); }
 dialog p { margin: 10px 0 20px; }
 dialog form { display: grid; gap: 10px; }
 dialog .second { border: 2px solid var(--ink); }
 /* 여백까지 form이 차지해야 창 밖을 누른 것과 구분된다 */
-#confirm-swap { padding: 0; }
-#confirm-swap form { padding: 24px 20px 20px; }
+:is(#confirm-swap, #confirm-early) { padding: 0; }
+:is(#confirm-swap, #confirm-early) form { padding: 24px 20px 20px; }
 #confirm-swap p { margin: 0 0 4px; }
+#confirm-early h2 { margin-bottom: 8px; }
 :is(.swap-old, .swap-new) { padding: 12px 14px; border-radius: 12px; background: var(--track); }
 .swap-new { background: var(--seed-light); }
 :is(.swap-old, .swap-new) > * { display: block; line-height: 1.4; }
@@ -222,10 +272,14 @@ body:has(.narrow) .footer { max-width: 720px; }
   .bowl { width: 340px; }
   #pick .mood { min-height: 84px; }
 
-  .today, .where, body:has(#pick:not([hidden])) .footer { max-width: 1064px; }
+  .today, .how-long, .where, body:has(#pick:not([hidden])) .footer { max-width: 1064px; }
   .today { gap: 64px; padding-block: 36px; }
   .today h2 { font-size: 2rem; }
   .today h3 { font-size: 1.5rem; }
+  .how-long { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 64px; align-items: start; padding-block: 56px 16px; }
+  .how-long h2 { font-size: 2.375rem; }
+  .kinds { margin-top: 0; }
+  .pick-top { justify-content: flex-start; gap: 20px; }
   .where { padding-block: 56px 32px; }
   .where h2 { font-size: 2.375rem; }
   .where-head { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 64px; align-items: start; }

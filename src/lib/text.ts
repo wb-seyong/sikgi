@@ -31,4 +31,12 @@ export const TEXT: Record<string, string> = {
   'swap-new': '새로 담을 영상',
   'swap-yes': '새 영상으로 바꾸기',
   'swap-no': '그대로 두기',
+  'early-title': '벌써 다 드셨어요?',
+  'early-yes': '네, 다 먹었어요',
+  'early-no': '아직 먹는 중이에요',
+  'meal-title': '오늘 한 끼는',
+  'meal-send': '내 한 끼 카드 보내기',
+  'meal-save': '카드 이미지 저장',
+  'meal-home': '처음으로',
+  'meal-next': '다음 끼니엔 이 시간에 맞춰 골라드려요',
 };

@@ -3,6 +3,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSy
 import { basename, join } from 'node:path';
 import { agreeCount, agreeNames, agreeTitle, leastAgreed, sum, totalText } from '../src/lib/answers.ts';
 import type { ClientData } from '../src/lib/data.ts';
+import { KINDS, MINUTES, SOURCE, mealSlug, minuteText, outOf100 } from '../src/lib/meal.ts';
 import { lengthText } from '../src/lib/pick.ts';
 import { DAY, PURGE_DAYS, closedReason, type Video } from '../src/lib/rules.ts';
 import { TODAY_TIME } from '../src/lib/today.ts';
@@ -44,6 +45,7 @@ export function inspect(dir: string, genres: Pick<Genre, 'slug' | 'title' | 'que
   for (const page of ['index.html', '404.html', ...genres.map((g) => `genre/${g.slug}/index.html`)]) {
     if (!existsSync(join(dir, page)) || !/<h1[\s>]/.test(readFileSync(join(dir, page), 'utf8'))) bad.push(`${page}이 없거나 비었어요`);
   }
+  bad.push(...checkMeal(dir));
   if (existsSync(join(dir, 'index.html')) && !purged) {
     try {
       const json = /<script type="application\/json" id="data">(.*?)<\/script>/s.exec(readFileSync(join(dir, 'index.html'), 'utf8'))![1];
@@ -81,6 +83,32 @@ export function inspect(dir: string, genres: Pick<Genre, 'slug' | 'title' | 'que
     const body = readFileSync(f);
     if (keys.some((k) => body.includes(k))) bad.push(`${f.slice(dir.length + 1)}에 API 키가 들어 있어요`);
   }
+  return bad;
+}
+
+/** PNG의 가로×세로. 읽을 수 없으면 빈 글 */
+function pngSize(path: string): string {
+  const b = existsSync(path) ? readFileSync(path) : Buffer.alloc(0);
+  return b.length > 24 && b.toString('latin1', 1, 4) === 'PNG' ? `${b.readUInt32BE(16)}×${b.readUInt32BE(20)}` : '';
+}
+
+/** 한 끼 페이지와 카드 그림이 빠짐없이 있고, 첫 화면에 한 끼 구역이 있는지 */
+function checkMeal(dir: string): string[] {
+  const bad: string[] = [];
+  for (const min of MINUTES) {
+    const slug = mealSlug(min);
+    const page = join(dir, `meal/${slug}/index.html`);
+    const html = existsSync(page) ? readFileSync(page, 'utf8') : '';
+    if (!html.includes(`친구의 한 끼는 ${minuteText(min)}, 나는 몇 분일까요?`) || !html.includes(`/og/meal-${slug}.png"`) || !html.includes('content="noindex"'))
+      bad.push(`meal/${slug}/이 없거나 내용이 달라요`);
+    if (pngSize(join(dir, `og/meal-${slug}.png`)) !== '1200×630') bad.push(`og/meal-${slug}.png가 없거나 크기가 달라요`);
+    if (pngSize(join(dir, `card/${slug}.png`)) !== '1080×1350') bad.push(`card/${slug}.png가 없거나 크기가 달라요`);
+  }
+  const first = existsSync(join(dir, 'index.html')) ? /<section id="how-long".*?<\/section>/s.exec(readFileSync(join(dir, 'index.html'), 'utf8'))?.[0] ?? '' : '';
+  const text = textOf(first);
+  if (!['내 한 끼는 몇 분일까요?', SOURCE, ...KINDS.map((k) => `${k.name} ${k.range} ${outOf100(k)}`)].every((x) => text.includes(x)))
+    bad.push('첫 화면에 한 끼 구역이 없거나 내용이 달라요');
+  if (existsSync(join(dir, 'sitemap.xml')) && readFileSync(join(dir, 'sitemap.xml'), 'utf8').includes('/meal/')) bad.push('sitemap.xml에 한 끼 페이지가 있어요');
   return bad;
 }
 

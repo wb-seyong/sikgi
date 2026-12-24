@@ -1,0 +1,31 @@
+---
+// 한 끼 카드를 받은 사람이 여는 페이지. 주소에는 몇 분인지만 들어 있다
+import Base from '../../layouts/Base.astro';
+import Bowl from '../../components/Bowl.astro';
+import MealBowl from '../../components/MealBowl.astro';
+import { link } from '../../lib/link.ts';
+import { MINUTES, mealSlug, minuteText } from '../../lib/meal.ts';
+
+export const getStaticPaths = () => MINUTES.map((min) => ({ params: { min: mealSlug(min) }, props: { min } }));
+const { min } = Astro.props;
+const title = [`친구의 한 끼는 ${minuteText(min)},`, '나는 몇 분일까요?'];
+---
+<Base
+  title={title.join(' ')}
+  description={'밥 먹으면서 볼 영상을 고르고, 다 먹으면 "잘 먹었습니다"를 눌러보세요.'}
+  og={`meal-${mealSlug(min)}`}
+  noindex
+>
+  <main class="seeds">
+    <div class="wrap invite">
+      <a class="logo" href={link()}>식기전에</a>
+      <h1>{title[0]} <br />{title[1]}</h1>
+      <div class="two-bowls">
+        <MealBowl min={min} />
+        <div class="bowl"><Bowl time={0} /><p class="bowl-text" aria-hidden="true"><span>?</span><small>분</small></p></div>
+      </div>
+      <p class="note">밥 먹으면서 볼 영상을 고르고,<br />다 먹으면 "잘 먹었습니다"를 눌러보세요.</p>
+      <a class="main" href={link()}>밥 먹을 때 볼 영상 고르기</a>
+    </div>
+  </main>
+</Base>

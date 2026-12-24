@@ -1,0 +1,12 @@
+---
+// 다 먹은 그릇과 걸린 시간. 결과 화면에서는 브라우저가 숫자를 바꾼다
+import { emptyBowl } from '../lib/art.ts';
+import { OVER, bigText } from '../lib/meal.ts';
+interface Props { min?: number }
+const { min } = Astro.props;
+const [big, unit] = min ? bigText(min) : ['', ''];
+---
+<div class:list={['bowl', 'meal-bowl', { over: min === OVER }]}>
+  <svg aria-hidden="true" viewBox="0 0 236 236" set:html={emptyBowl(min ?? 0)} />
+  <p class="bowl-text" aria-hidden="true"><span data-meal-big>{big}</span><small data-meal-unit>{unit}</small></p>
+</div>
