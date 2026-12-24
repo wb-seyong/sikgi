@@ -11,7 +11,7 @@ export type Time = (typeof SLOTS)[number]['time'];
 export const DAY = 86_400_000;
 export const KEEP_DAYS = 30; // 유튜브 데이터 보관 한도
 export const PURGE_DAYS = KEEP_DAYS - 1; // 하루 한 번 도므로 하루 일찍 지워야 한도를 넘지 않는다
-export const STALE_HOURS = 48; // 목록이 이보다 오래되면 화면에서 알린다
+export const STALE_HOURS = 48; // 영상 목록이나 GenRank 확인이 이보다 오래되면 화면에서 알린다
 export const MIN_VIDEOS = 20;
 export const MIN_CHANNELS = 5;
 

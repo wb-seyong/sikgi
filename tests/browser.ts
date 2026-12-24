@@ -472,6 +472,40 @@ try {
       await shot(p, '40-오래된-목록-390');
     }),
 
+    check('GenRank 확인이 48시간 넘게 안 되면 측정한 주와 함께 알리고, 유튜브 목록 안내와 섞이지 않는다', async (p) => {
+      const { week } = JSON.parse(readFileSync('dist/version.json', 'utf8')) as { week: string };
+      const html = await (await p.request.get(URL_)).text();
+      assert.ok(!html.includes('확인하지 못해서'), '첫 HTML에 문구가 있어요');
+      const now = Date.now();
+      const open = async (checkedAt: number, collectedAt: number) => {
+        await p.unroute(URL_);
+        await p.route(URL_, (r) => r.fulfill({ contentType: 'text/html', body: html
+          .replace(/"checkedAt":"[^"]*"/, `"checkedAt":"${new Date(checkedAt).toISOString()}"`)
+          .replace(/"collectedAt":"[^"]*"/, `"collectedAt":"${new Date(collectedAt).toISOString()}"`) }));
+        await enter(p);
+      };
+      const HOURS = 3_600_000;
+      const want = `GenRank.com의 새 답을 확인하지 못해서 ${Number(week.slice(5, 7))}월 ${Number(week.slice(8))}일 주 답으로 보여드려요.`;
+      await p.clock.setFixedTime(now);
+      // 유튜브 목록만 오래됐거나, 정확히 48시간이면 알리지 않는다
+      await open(now - 48 * HOURS, now - 49 * HOURS);
+      assert.match((await p.locator('#today [data-list]').textContent())!, /^새 목록을 받지 못해서/);
+      assert.equal(await p.locator('#where [data-old-answers]').isVisible(), false);
+      assert.equal(await p.locator('#where [data-old-answers]').textContent(), '');
+      await open(now - 48 * HOURS - 1, now);
+      assert.match((await p.locator('#today [data-list]').textContent())!, /^영상 목록은/);
+      assert.equal(await p.locator('#where [data-old-answers]').textContent(), want);
+      assert.ok(await p.locator('#where [data-old-answers]').isVisible());
+      await noOverflow(p);
+      await p.locator('#where').screenshot({ path: 'screenshots/42-오래된-답-첫화면-390.png' });
+      await mood(p, '웃긴 거');
+      await picked(p);
+      assert.equal(await p.locator('.source [data-old-answers]').textContent(), want);
+      assert.ok(await p.locator('.source [data-old-answers]').isVisible());
+      await noOverflow(p);
+      await p.locator('.source').screenshot({ path: 'screenshots/42-오래된-답-영상-390.png' });
+    }),
+
     ...['웃긴 거', '아무거나'].map((name) => check(`서버가 목록을 지웠으면 30일이 되기 전에도 만료를 안내한다 (${name})`, async (p) => {
       await p.route('**/videos/*.json', (r) => r.fulfill({ json: [] }));
       await p.goto(URL_);

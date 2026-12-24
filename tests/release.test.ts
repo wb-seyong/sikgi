@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { activate, expire, inspect, lock, prepare, textOf } from '../scripts/release.ts';
 import { agreeCount, agreeNames, totalText } from '../src/lib/answers.ts';
 import { DAY } from '../src/lib/rules.ts';
-import { CHOOSING, EXPIRED, TEXT } from '../src/lib/text.ts';
+import { CHOOSING, EXPIRED, TEXT, oldAnswersText, staleText } from '../src/lib/text.ts';
 
 const KEYS = ['test-key-genrank', 'test-key-youtube'];
 const GENRES = [{ slug: 'a', title: '가 유튜브 채널', questionSlug: 'q-a', today: true }, { slug: 'b', title: '나 유튜브 채널', questionSlug: 'q-b', today: false }];
@@ -53,7 +53,7 @@ test('검사: 정상인데 고장으로 읽힐 말이 있거나 GenRank 질문 �
     writeFileSync(join(dir, file), readFileSync(join(dir, file), 'utf8').replace(from, to));
     return dir;
   };
-  for (const say of [EXPIRED, CHOOSING, TEXT.done, '영상 목록을 받지 못했어요', '이 영상은 여기서 못 틀어요', '다시 시도']) {
+  for (const say of [EXPIRED, CHOOSING, TEXT.done, staleText(0), oldAnswersText('12월 20일 주'), '영상 목록을 받지 못했어요', '이 영상은 여기서 못 틀어요', '다시 시도']) {
     assert.match(look(change('genre/a/index.html', '</h1>', `</h1><p hidden>${say}</p>`), GENRES, KEYS).join(), /genre\/a\/index\.html에 고장으로/, say);
   }
   assert.match(look(change('index.html', 'q/q-b', 'q/'), GENRES, KEYS).join(), /b의 GenRank 질문 링크/);

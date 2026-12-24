@@ -47,6 +47,9 @@ export const genres = read<Genre[]>('genres.json')!.map((g) => {
 /** 유튜브 데이터를 받은 때. 쓸 수 있는 데이터가 없으면 null */
 export const collectedAt: string | null = collected;
 
+/** GenRank 확인에 마지막으로 성공한 때. 기록이 없으면 null */
+export const checkedAt: string | null = genrank.checkedAt ?? null;
+
 export const builtAt = Date.now();
 /** 오늘의 한 편. 고를 영상이 없으면 null */
 export const today = pickToday(genres, builtAt);
@@ -57,6 +60,7 @@ export const bestTime = (times: Time[]): Time | undefined => (times.includes(20)
 /** 브라우저에 넘기는 값. 영상 목록은 고를 때 따로 받는다 */
 export const client = {
   collectedAt,
+  checkedAt,
   weekLabel,
   genres: genres.map(({ slug, name, question, genrankUrl, aiTotal, closed, answers, timed }) => ({
     slug, name, question, genrankUrl, aiTotal, closed, lengths: sourceText({ answers, timed }),

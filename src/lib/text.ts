@@ -10,6 +10,8 @@ export function dateText(at: number): string {
 export const listText = (at: number) => `영상 목록은 ${dateText(at)}에 받았어요.`;
 /** 받은 지 48시간이 넘었을 때. 첫 HTML에는 넣지 않고 브라우저가 바꾼다 */
 export const staleText = (at: number) => `새 목록을 받지 못해서 ${dateText(at)} 목록으로 골라드려요.`;
+/** GenRank 확인에 48시간 넘게 성공하지 못했을 때. 이것도 브라우저만 넣는다 */
+export const oldAnswersText = (weekLabel: string) => `GenRank.com의 새 답을 확인하지 못해서 ${weekLabel} 답으로 보여드려요.`;
 
 /** data-text 자리에 넣을 문구 */
 export const TEXT: Record<string, string> = {

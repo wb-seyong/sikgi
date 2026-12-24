@@ -51,8 +51,8 @@ async function fetchGenrank(have: RawGenrank | null): Promise<RawGenrank> {
   return { week, results };
 }
 
-function buildGenrank(raw: RawGenrank): Genrank {
-  const out: Genrank = { week: raw.week, genres: {} };
+function buildGenrank(raw: RawGenrank, checkedAt?: string): Genrank {
+  const out: Genrank = { week: raw.week, checkedAt, genres: {} };
   for (const g of genres) {
     const r = raw.results[g.slug];
     if (!r) throw new Error(`GenRank: ${g.slug} 결과가 없어요`);
@@ -172,7 +172,8 @@ await step('GenRank', async () => {
   const have = readJson<RawGenrank>(RAW_GENRANK);
   const raw = cached ? have : await fetchGenrank(have);
   if (!raw) throw new Error('저장된 응답이 없어요');
-  const built = buildGenrank(raw);
+  // 저장해 둔 응답만 썼으면 확인한 것이 아니라서 시각을 그대로 둔다. 새 답을 받다가 실패하면 여기까지 오지 않는다
+  const built = buildGenrank(raw, cached ? readJson<Genrank>(GENRANK)?.checkedAt : new Date().toISOString());
   if (raw !== have) writeJson(RAW_GENRANK, raw);
   writeJson(GENRANK, built);
 });

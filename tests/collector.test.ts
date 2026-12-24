@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +10,7 @@ import { countAgree, countAi, countLengths, isCurrent, keep, lengthsIn, type Api
 import { getJson, retryAfter } from '../collector/http.ts';
 import { recoverDir, replaceDir } from '../collector/store.ts';
 import { closedReason, slotOf } from '../src/lib/rules.ts';
+import type { Channel, Genrank, Genre } from '../src/lib/types.ts';
 
 const NOW = Date.parse('2026-12-22T00:00:00Z');
 const video = (over: { [K in keyof YtVideo]?: Partial<YtVideo[K]> } = {}): YtVideo => ({
@@ -165,4 +167,46 @@ test('429와 503은 기다렸다 다시 시도하고 횟수를 제한한다', as
     await assert.rejects(getJson(`${base}/bad`, {}), /403/);
     assert.equal(hits, 8);
   } finally { server.close(); }
+});
+
+test('GenRank 확인에 성공한 때만 시각을 남기고, 유튜브 결과와 섞지 않는다', () => {
+  // 수집기를 임시 폴더에 옮겨 가짜 응답으로 실제로 돌린다. 유튜브 응답이 없어서 유튜브는 늘 실패한다
+  const dir = mkdtempSync(join(tmpdir(), 'sikgi-'));
+  for (const x of ['collector', 'src/lib', 'genres.json', 'channels.json', 'package.json']) cpSync(x, join(dir, x), { recursive: true });
+  const channels = JSON.parse(readFileSync('channels.json', 'utf8')) as Channel[];
+  const WEEK = '2026-12-20';
+  const results = Object.fromEntries((JSON.parse(readFileSync('genres.json', 'utf8')) as Genre[]).map((g) => {
+    const name = channels.find((c) => c.genre === g.slug && !c.excluded)!.genrankNames[0];
+    const r: Results = {
+      question: { text: g.question, status: 'active' }, week_start: WEEK, entities: [{ id: '1', name }],
+      responses: ['a', 'b'].map((model_id) => ({ model_id, week_start: WEEK, status: 'ok', lengths: [], names: [name] })),
+      cells_4w: { cells: [{ entity_id: '1', model_id: 'a', mentions: 1 }] },
+    };
+    return [g.slug, r];
+  }));
+  const file = join(dir, 'data/genrank.json');
+  const old = '2026-12-21T00:00:00.000Z';
+  mkdirSync(join(dir, 'data/raw'), { recursive: true });
+  writeFileSync(join(dir, 'data/raw/genrank.json'), JSON.stringify({ week: WEEK, results }));
+  writeFileSync(file, JSON.stringify({ week: WEEK, checkedAt: old, genres: {} }));
+  writeFileSync(join(dir, 'fake.mjs'), `globalThis.fetch = async (url) => String(url).includes('/runs') && process.env.RUNS_WEEK
+    ? Response.json({ runs: [{ week_start: process.env.RUNS_WEEK, status: 'completed' }] }) : new Response('', { status: 403 });`);
+  const run = (week: string, option: string) => {
+    const r = spawnSync(process.execPath, ['--import', './fake.mjs', 'collector/main.ts', option],
+      { cwd: dir, encoding: 'utf8', env: { ...process.env, GENRANK_API_KEY: 'fake', YOUTUBE_API_KEY: 'fake', RUNS_WEEK: week } });
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /유튜브 갱신 실패/);
+    return { log: r.stderr, at: (JSON.parse(readFileSync(file, 'utf8')) as Genrank).checkedAt };
+  };
+  const failed = run('', '--cached-youtube');
+  assert.match(failed.log, /GenRank 갱신 실패/);
+  assert.equal(failed.at, old);
+  assert.equal(run('2026-12-27', '--cached-youtube').at, old, '새 주는 찾았지만 답을 받지 못했다');
+  const cached = run('', '--cached');
+  assert.doesNotMatch(cached.log, /GenRank 갱신 실패/);
+  assert.equal(cached.at, old, '저장해 둔 응답만 쓴 것은 확인이 아니다');
+  const before = Date.now();
+  const same = run(WEEK, '--cached-youtube');
+  assert.doesNotMatch(same.log, /GenRank 갱신 실패/);
+  assert.ok(Date.parse(same.at!) >= before, '새 주가 없어도 확인했으면 갱신한다');
 });

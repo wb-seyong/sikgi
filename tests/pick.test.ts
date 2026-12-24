@@ -8,7 +8,7 @@ import { agreeNames, agreeText, agreeTitle, leastAgreed, lengthTitle, sourceText
 import { DAY, type Time } from '../src/lib/rules.ts';
 import { readLast, readLater, Saved, type Later } from '../src/lib/saved.ts';
 import { Seen } from '../src/lib/seen.ts';
-import { dateText, listText, staleText } from '../src/lib/text.ts';
+import { dateText, listText, oldAnswersText, staleText } from '../src/lib/text.ts';
 import { pickToday } from '../src/lib/today.ts';
 
 const make = (channel: string, n: number): Video[] =>
@@ -152,6 +152,7 @@ test('목록 날짜는 한국 날짜로 적는다', () => {
   assert.equal(dateText(Date.parse('2026-12-31T15:00:00Z')), '1월 1일');
   assert.equal(listText(Date.parse('2026-12-23T14:59:00Z')), '영상 목록은 12월 23일에 받았어요.');
   assert.equal(staleText(Date.parse('2026-12-20T00:00:00Z')), '새 목록을 받지 못해서 12월 20일 목록으로 골라드려요.');
+  assert.equal(oldAnswersText('12월 20일 주'), 'GenRank.com의 새 답을 확인하지 못해서 12월 20일 주 답으로 보여드려요.');
 });
 
 test('답 편수에 따라 제목과 문장이 바뀐다', () => {

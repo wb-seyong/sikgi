@@ -3,7 +3,7 @@ import { endsText, lengthText, pickVideo, shuffle } from '../lib/pick.ts';
 import { DAY, KEEP_DAYS, SLOTS, STALE_HOURS, type Time, type Video } from '../lib/rules.ts';
 import { Saved, readLast, readLater, type Later } from '../lib/saved.ts';
 import { Seen } from '../lib/seen.ts';
-import { CHOOSING, EXPIRED, TEXT, listText, staleText } from '../lib/text.ts';
+import { CHOOSING, EXPIRED, TEXT, listText, oldAnswersText, staleText } from '../lib/text.ts';
 import { Player } from './player.ts';
 
 /** 브라우저 기록 한 칸. 주소는 그대로 두고 이 값만 바꾼다. want는 공유받은 영상 ID */
@@ -23,6 +23,8 @@ const later = new Saved('sikgi:later', readLater);
 const last = new Saved('sikgi:last', readLast);
 const lists = new Map<string, Video[]>();
 const listedAt = data.collectedAt ? Date.parse(data.collectedAt) : 0;
+const checkedAt = data.checkedAt ? Date.parse(data.checkedAt) : 0;
+const isStale = (at: number) => Date.now() - at > STALE_HOURS * 3_600_000;
 let expired = Date.now() - listedAt >= KEEP_DAYS * DAY; // 받은 목록이 비어 있어도 참이 된다
 const pageTitle = document.title;
 
@@ -86,7 +88,12 @@ function drawControls() {
   $('[data-big]').textContent = String(time);
   $('[data-unit]').textContent = slot.label.replace(/^\d+/, '');
   if (expired) $('[data-expired]').textContent = EXPIRED;
-  else for (const el of $$('[data-list]')) el.textContent = (Date.now() - listedAt > STALE_HOURS * 3_600_000 ? staleText : listText)(listedAt);
+  else for (const el of $$('[data-list]')) el.textContent = (isStale(listedAt) ? staleText : listText)(listedAt);
+  // 영상 목록과는 따로 본다
+  for (const el of $$('[data-old-answers]')) {
+    el.hidden = !isStale(checkedAt);
+    el.textContent = el.hidden ? '' : oldAnswersText(data.weekLabel);
+  }
 
   const mood = view.screen === 'pick' ? null : view.mood;
   for (const b of $$<HTMLButtonElement>('[data-time]')) {
