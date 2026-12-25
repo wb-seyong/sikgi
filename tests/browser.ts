@@ -31,9 +31,9 @@ const waiting: (() => void)[] = [];
 const enterSlot = async () => { if (free > 0) free--; else await new Promise<void>((ok) => waiting.push(ok)); };
 const leaveSlot = () => { const next = waiting.shift(); if (next) next(); else free++; };
 
-async function check(name: string, run: (page: Page) => Promise<void>, opt: BrowserContextOptions & { real?: boolean } = {}) {
-  const { real, ...options } = { ...PHONE, ...opt };
-  await enterSlot();
+async function check(name: string, run: (page: Page) => Promise<void>, opt: BrowserContextOptions & { real?: boolean; idle?: boolean } = {}) {
+  const { real, idle, ...options } = { ...PHONE, ...opt };
+  if (!idle) await enterSlot(); // 거의 기다리기만 하는 것은 자리를 차지하지 않는다
   const context = await browser.newContext(options);
   const page = await context.newPage();
   page.setDefaultTimeout(real ? 25_000 : 8_000);
@@ -48,7 +48,7 @@ async function check(name: string, run: (page: Page) => Promise<void>, opt: Brow
     failed.push(name);
     console.log(`실패  ${name}\n      ${(e as Error).message.split('\n').slice(0, 6).join('\n      ')}`);
     await page.screenshot({ path: `screenshots/fail-${failed.length}.png` });
-  } finally { await context.close(); leaveSlot(); }
+  } finally { await context.close(); if (!idle) leaveSlot(); }
 }
 
 const shot = (page: Page, name: string) => page.screenshot({ path: `screenshots/${name}.png` });
@@ -231,6 +231,98 @@ try {
       assert.ok(await p.locator('#pick').isVisible());
       assert.equal((await seenIds(p)).length, 0);
     }),
+
+    check('목록이 5초 넘게 걸리면 알리고, 받으면 사라진다', async (p) => {
+      const waiting = p.locator('[data-wait]');
+      await p.route('**/videos/*.json', async (r) => { await sleep(6000); await r.continue(); });
+      await p.goto(URL_);
+      const from = Date.now();
+      await mood(p, '웃긴 거');
+      assert.equal(await waiting.textContent(), '고르는 중이에요');
+      await sleep(4000);
+      assert.equal(await waiting.textContent(), '고르는 중이에요');
+      await p.getByText('조금 오래 걸리고 있어요').waitFor();
+      assert.ok(Date.now() - from >= 5000, '너무 일찍 나왔어요');
+      await shot(p, '62-5초-안내-390');
+      assert.equal(await p.locator('[data-message]').textContent(), '');
+      await picked(p);
+      await waiting.waitFor({ state: 'hidden' });
+      await sleep(5500); // 받은 뒤에 늦게 뜨지 않는다
+      assert.equal(await waiting.isVisible(), false);
+      assert.notEqual(await waiting.textContent(), '조금 오래 걸리고 있어요');
+    }, { idle: true }),
+
+    check('플레이어가 5초 넘게 걸리면 알리고, 이미 나온 안내는 그대로 둔다', async (p) => {
+      await p.route('https://www.youtube.com/**', async (r) => { await sleep(6000); await r.fulfill({ contentType: 'text/javascript', body: FAKE_YT }); });
+      const waiting = p.locator('[data-wait]');
+      const message = '보내준 영상이 지금 목록에 없어서, 같은 조건으로 다른 영상을 골랐어요.';
+      await p.goto(`${URL_}?time=20&mood=travel&v=AAAAAAAAAAA`);
+      await picked(p);
+      assert.equal(await waiting.textContent(), '고르는 중이에요');
+      await sleep(2500);
+      await p.locator('[data-act="later"]').click(); // 기다리는 동안 다른 버튼을 눌러도 이어진다
+      await p.getByText('조금 오래 걸리고 있어요').waitFor();
+      assert.equal(await p.locator('[data-message]').textContent(), message);
+      await p.locator('.player iframe').waitFor();
+      assert.equal(await waiting.isVisible(), false);
+      assert.equal(await p.locator('[data-message]').textContent(), message);
+    }, { idle: true }),
+
+    check('다른 거를 누르면 기다린 시간을 처음부터 다시 센다', async (p) => {
+      await p.route('https://www.youtube.com/**', () => {}); // 응답이 없다
+      const waiting = p.locator('[data-wait]');
+      await p.goto(URL_);
+      await mood(p, '웃긴 거');
+      await picked(p);
+      await p.getByText('조금 오래 걸리고 있어요').waitFor();
+      await p.locator('[data-act="next"]').click();
+      await picked(p);
+      assert.equal(await waiting.textContent(), '고르는 중이에요');
+      await sleep(4000);
+      assert.equal(await waiting.textContent(), '고르는 중이에요');
+      await p.getByText('조금 오래 걸리고 있어요').waitFor();
+    }, { idle: true }),
+
+    check('목록 응답이 없으면 15초 뒤 알리고 다시 시도할 수 있다', async (p) => {
+      let silent = true;
+      await p.route('**/videos/*.json', (r) => (silent ? undefined : r.continue()));
+      const waiting = p.locator('[data-wait]');
+      await p.goto(URL_);
+      const from = Date.now();
+      await mood(p, '웃긴 거');
+      await p.getByText('조금 오래 걸리고 있어요').waitFor();
+      const retry = p.getByRole('button', { name: '다시 시도' });
+      assert.equal(await retry.isVisible(), false);
+      await p.getByText('영상 목록을 받지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.').waitFor({ timeout: 14_000 });
+      const took = Date.now() - from;
+      assert.ok(took >= 15_000 && took < 18_000, `${took}ms 만에 나왔어요`);
+      assert.equal(await waiting.textContent(), '영상을 고르지 못했어요');
+      await retry.click();
+      assert.equal(await waiting.textContent(), '고르는 중이에요');
+      assert.equal(await retry.isVisible(), false);
+      await p.getByText('조금 오래 걸리고 있어요').waitFor();
+      silent = false;
+      await p.locator('#result [data-act="repick"]').click();
+      await mood(p, '웃긴 거');
+      await picked(p);
+    }, { idle: true }),
+
+    check('바로 실패했거나 5초가 되기 전에 나가면 오래 걸린다는 안내가 뜨지 않는다', async (p) => {
+      const waiting = p.locator('[data-wait]');
+      await p.route('**/videos/funny-*.json', () => {});
+      await p.route('**/videos/travel-*.json', (r) => r.abort());
+      await p.goto(URL_);
+      await mood(p, '웃긴 거');
+      await sleep(2000);
+      await p.goBack();
+      await p.locator('#pick').waitFor();
+      await sleep(4500);
+      assert.equal(await waiting.textContent(), '고르는 중이에요');
+      await mood(p, '여행');
+      await p.getByText('영상을 고르지 못했어요').waitFor();
+      await sleep(5500);
+      assert.equal(await waiting.textContent(), '영상을 고르지 못했어요');
+    }, { idle: true }),
 
     check('유튜브 스크립트를 못 받으면 안내한다', async (p) => {
       await p.context().unroute('https://www.youtube.com/**');

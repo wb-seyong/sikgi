@@ -89,7 +89,8 @@ a.logo { display: inline-flex; align-items: center; min-height: 44px; text-decor
 .today [data-list] { display: block; }
 
 /* 내 한 끼는 몇 분일까요
-   휴대폰: 설명 아래 네 줄. 이름과 100명 중 몇 명을 양 끝에, 시간은 이름 아래에 / 900px부터: 왼쪽에 설명, 오른쪽에 네 줄 */
+   휴대폰: 설명, 그릇, 네 줄을 위에서 아래로. 이름과 100명 중 몇 명을 양 끝에, 시간은 이름 아래에
+   900px부터: 왼쪽에 설명과 그릇, 오른쪽에 네 줄 */
 .how-long { padding-block: 36px 8px; }
 .how-long h2 { font-size: 1.625rem; line-height: 1.25; }
 .how-long h2 + p { margin-top: 12px; }
@@ -99,6 +100,9 @@ a.logo { display: inline-flex; align-items: center; min-height: 44px; text-decor
 .how-long .sub a, .meal-source a { white-space: nowrap; }
 .kinds span { grid-row: 2; color: var(--ink-sub); font-size: .9375rem; }
 .kinds b { grid-row: span 2; font-weight: 500; }
+.how-long .bowl { width: 148px; margin: 20px auto 0; }
+.how-long .meal-bowl .bowl-text { font-size: 48px; }
+.how-long .meal-bowl .bowl-text small { font-size: 15px; }
 
 /* 새로 찾은 사실
    휴대폰: 제목, 설명, 장르 7줄, 길이 상자를 한 줄로 쌓는다. 밥알은 너비에 맞춰 줄이 바뀐다
@@ -278,6 +282,9 @@ body:has(.narrow) .footer { max-width: 720px; }
   .today h3 { font-size: 1.5rem; }
   .how-long { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 64px; align-items: start; padding-block: 56px 16px; }
   .how-long h2 { font-size: 2.375rem; }
+  .how-long .bowl { width: 200px; margin: 28px 0 0 -8px; } /* 흰 바탕에서 보이지 않는 접시 가장자리만큼 당겨 글과 맞춘다 */
+  .how-long .meal-bowl .bowl-text { font-size: 65px; }
+  .how-long .meal-bowl .bowl-text small { font-size: 19px; }
   .kinds { margin-top: 0; }
   .pick-top { justify-content: flex-start; gap: 20px; }
   .where { padding-block: 56px 32px; }

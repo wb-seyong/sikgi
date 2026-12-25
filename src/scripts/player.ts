@@ -1,4 +1,6 @@
 // 유튜브 플레이어. 영상 화면에 들어왔을 때만 스크립트를 받는다
+import { WAIT_LIMIT } from './problems.ts';
+
 declare global {
   interface Window { onYouTubeIframeAPIReady?: () => void }
 }
@@ -9,7 +11,7 @@ function loadApi(): Promise<void> {
   api ??= new Promise<void>((resolve, reject) => {
     const script = document.createElement('script');
     const fail = () => { api = null; script.remove(); reject(new Error('player')); };
-    const timer = setTimeout(fail, 15_000);
+    const timer = setTimeout(fail, WAIT_LIMIT);
     window.onYouTubeIframeAPIReady = () => { clearTimeout(timer); resolve(); };
     script.onerror = () => { clearTimeout(timer); fail(); };
     script.src = 'https://www.youtube.com/iframe_api';

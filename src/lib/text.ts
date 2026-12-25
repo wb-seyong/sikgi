@@ -1,6 +1,6 @@
+// 느리거나 잘못됐을 때의 문구는 src/scripts/problems.ts에 있다
 // 특정 상황에만 보이는 문구. 첫 HTML에 있으면 글만 읽는 도구가 지금 상태로 잘못 읽으므로, 그 상황이 됐을 때만 넣는다
 export const EXPIRED = '영상 목록을 한동안 새로 받지 못해서 지금은 골라드릴 수 없어요. 나중에 다시 와주세요.';
-export const CHOOSING = '고르는 중이에요';
 
 /** 한국 날짜로 "12월 23일" */
 export function dateText(at: number): string {

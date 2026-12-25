@@ -4,8 +4,9 @@ import { DAY, KEEP_DAYS, SLOTS, STALE_HOURS, type Time, type Video } from '../li
 import { EARLY, MealTimer, OVER, bigText, compareText, isMinute, kindOf, mealDash, mealSlug, minuteOf, minuteText, readLastMeal, shareText, slotFor } from '../lib/meal.ts';
 import { Saved, readLast, readLater, type Later } from '../lib/saved.ts';
 import { Seen } from '../lib/seen.ts';
-import { CHOOSING, EXPIRED, TEXT, listText, oldAnswersText, staleText } from '../lib/text.ts';
+import { EXPIRED, TEXT, listText, oldAnswersText, staleText } from '../lib/text.ts';
 import { Player } from './player.ts';
+import { CANNOT_PLAY, CARD_FAILED, STOPPED, SWITCHED, WAIT_LIMIT, copyFailed, gone, goneSwitched, say, showProblem, showWaiting, stopWaiting } from './problems.ts';
 
 /** 브라우저 기록 한 칸. 주소는 그대로 두고 이 값만 바꾼다. want는 공유받은 영상 ID */
 type View =
@@ -51,13 +52,6 @@ const isOpen = (t: Time, mood: string) => (mood === 'any' ? openGenres(t).length
 const whyClosed = (t: Time, mood: string) => (expired || isOpen(t, mood) ? '' : (genreOf(mood)?.closed[t] ?? '영상이 적어요'));
 
 // ── 그리기 ──────────────────────────────
-
-function say(text: string, retry = false) {
-  $('[data-message]').textContent = text;
-  const b = $('[data-act="retry"]');
-  b.textContent = retry ? '다시 시도' : '';
-  b.hidden = !retry;
-}
 
 /** 첫 HTML에서 비워 둔 문구를 보여주기 직전에 채운다 */
 function fill(root: HTMLElement) {
@@ -127,8 +121,7 @@ function drawVideo(v: Choice) {
   $('[data-share-note]').textContent = '';
   drawLater();
   const { video, genre } = v;
-  $('[data-wait]').hidden = false;
-  $('[data-wait]').textContent = CHOOSING;
+  showWaiting();
   for (const sel of ['[data-video]', '[data-source]', '.open']) $(sel).style.visibility = video ? '' : 'hidden';
   for (const act of ['next', 'finish']) $<HTMLButtonElement>(`[data-act="${act}"]`).disabled = !video;
   if (!video || !genre) return;
@@ -154,9 +147,9 @@ function drawMeal({ min, kept }: Extract<View, { screen: 'meal' }>) {
   fill($('#meal'));
   $('[data-meal-took]').textContent = `${minuteText(min)} 걸렸어요`;
   $('#meal [data-meal-dash]').setAttribute('stroke-dasharray', mealDash(min));
-  $('.meal-bowl').classList.toggle('over', min === OVER);
-  $('[data-meal-big]').textContent = big;
-  $('[data-meal-unit]').textContent = unit;
+  $('#meal .meal-bowl').classList.toggle('over', min === OVER);
+  $('#meal [data-meal-big]').textContent = big;
+  $('#meal [data-meal-unit]').textContent = unit;
   $('[data-meal-name]').textContent = kind.name;
   $('[data-meal-compare]').textContent = compareText(kind).join(' ');
   $('[data-meal-note]').textContent = '';
@@ -177,6 +170,7 @@ function draw(next: View, focus = true) {
   const changed = view.screen !== next.screen;
   view = next;
   clearTimeout(failTimer);
+  stopWaiting();
   if ('time' in next) time = next.time;
   for (const s of ['pick', 'result', 'done', 'meal']) document.getElementById(s)!.hidden = s !== next.screen;
   for (const s of ['where', 'how-long']) document.getElementById(s)!.hidden = next.screen !== 'pick';
@@ -215,7 +209,7 @@ async function load(genre: string, t: Time): Promise<Video[]> {
   const name = `${genre}-${t}`;
   const have = lists.get(name);
   if (have) return have;
-  const res = await fetch(`${base}videos/${name}.json`, { signal: AbortSignal.timeout(15_000) });
+  const res = await fetch(`${base}videos/${name}.json`, { signal: AbortSignal.timeout(WAIT_LIMIT) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const list = (await res.json()) as Video[];
   lists.set(name, list);
@@ -255,7 +249,7 @@ async function choose(c: Condition, how: 'push' | 'replace') {
         const saved = later.get();
         const mine = saved?.id === want && saved.time === t && saved.genre === genre;
         if (mine) later.set(null);
-        say(`${mine ? '담아둔' : '보내준'} 영상이 지금 목록에 없어서, 같은 조건으로 다른 영상을 골랐어요.`);
+        say(goneSwitched(mine ? '담아둔' : '보내준'));
       }
       seen.add(video.id);
       const next: Choice = { ...now, want: undefined, genre, video };
@@ -269,19 +263,16 @@ async function choose(c: Condition, how: 'push' | 'replace') {
     draw(done);
   } catch {
     if (my !== turn) return;
-    $('[data-wait]').textContent = '영상을 고르지 못했어요';
-    say('영상 목록을 받지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.', true);
+    showProblem('list');
   }
 }
 
 async function play(id: string, my: number) {
   try {
     await player.show(id);
-    if (my === turn) $('[data-wait]').hidden = true;
+    if (my === turn) stopWaiting();
   } catch {
-    if (my !== turn) return;
-    $('[data-wait]').textContent = '플레이어를 불러오지 못했어요';
-    say('유튜브 플레이어를 불러오지 못했어요. 다시 시도하거나 유튜브에서 열어주세요.', true);
+    if (my === turn) showProblem('player');
   }
 }
 
@@ -301,10 +292,10 @@ function onPlayerError() {
   fails++;
   if (fails >= 3) {
     fails = 0;
-    return say('영상 3개를 이어서 틀지 못해서 멈췄어요. 잠시 뒤에 "다른 거"를 눌러주세요.');
+    return say(STOPPED);
   }
-  say('이 영상은 여기서 못 틀어요. 다른 걸로 바꿀게요.');
-  failTimer = window.setTimeout(() => { say('다른 영상으로 바꿨어요.'); void choose(now, 'replace'); }, 2500);
+  say(CANNOT_PLAY);
+  failTimer = window.setTimeout(() => { say(SWITCHED); void choose(now, 'replace'); }, 2500);
 }
 
 /** 기록에 담긴 화면을 그대로 되살린다 */
@@ -361,7 +352,7 @@ function openLater() {
   if (!isOpen(v.time, v.genre)) {
     later.set(null);
     drawBack();
-    $('[data-gone]').textContent = '담아둔 영상이 지금 목록에 없어요. 시간과 기분을 골라주세요.';
+    $('[data-gone]').textContent = gone('담아둔');
     return;
   }
   const channel = v.channel && data.channels[v.channel] ? v.channel : undefined;
@@ -393,7 +384,7 @@ async function send(button: HTMLButtonElement, text: string, url: string, note: 
     await navigator.clipboard.writeText(url);
     note('주소를 복사했어요');
   } catch {
-    note(`주소를 복사하지 못했어요. 이 주소를 직접 복사해 주세요: ${url}`);
+    note(copyFailed(url));
   } finally { button.disabled = false; }
 }
 
@@ -430,7 +421,7 @@ function askFinish() {
 
 let card: Promise<File>;
 async function getCard(min: number): Promise<File> {
-  const res = await fetch(`${base}card/${mealSlug(min)}.png`, { signal: AbortSignal.timeout(15_000) });
+  const res = await fetch(`${base}card/${mealSlug(min)}.png`, { signal: AbortSignal.timeout(WAIT_LIMIT) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return new File([await res.blob()], `식기전에-한끼-${minuteText(min).replace(' ', '-')}.png`, { type: 'image/png' });
 }
@@ -467,7 +458,7 @@ async function saveCard() {
     setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
     note('카드 이미지를 내려받았어요');
   } catch {
-    note('카드 이미지를 받지 못했어요. 인터넷 연결을 확인하고 다시 눌러주세요.');
+    note(CARD_FAILED);
   } finally { button.disabled = false; }
 }
 
@@ -506,7 +497,7 @@ const actions: Record<string, () => void> = {
   retry: () => {
     if (view.screen !== 'result') return;
     say('');
-    if (view.video) { $('[data-wait]').textContent = CHOOSING; void play(view.video.id, ++turn); }
+    if (view.video) { showWaiting(); void play(view.video.id, ++turn); }
     else pickAgain(view);
   },
   repick: () => {
@@ -586,6 +577,6 @@ if (askedTime && isOpen(askedTime, askedMood)) {
   restore(saved?.screen ? saved : null, false);
   if (want) {
     if (askedTime) { time = askedTime; drawControls(); }
-    $('[data-gone]').textContent = '보내준 영상이 지금 목록에 없어요. 시간과 기분을 골라주세요.';
+    $('[data-gone]').textContent = gone('보내준');
   }
 }

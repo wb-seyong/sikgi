@@ -16,7 +16,7 @@ export const KINDS = [
   { under: 5, name: '후루룩 한 끼', range: '5분 미만', who: '5분 안에', people: 865 },
   { under: 10, name: '뚝딱 한 끼', range: '5분 이상 10분 미만', who: '5~10분에', people: 4383 },
   { under: 15, name: '냠냠 한 끼', range: '10분 이상 15분 미만', who: '10~15분에', people: 3507 },
-  { under: Infinity, name: '느긋한 한 끼', range: '15분 이상', who: '15분 넘게', people: 1036 },
+  { under: Infinity, name: '느긋한 한 끼', range: '15분 이상', who: '15분 이상', people: 1036 },
 ];
 export type Kind = (typeof KINDS)[number];
 export const PEOPLE = KINDS.reduce((n, k) => n + k.people, 0);
